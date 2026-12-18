@@ -4,8 +4,8 @@
 //
 // Every photo is used exactly once across the whole site: index 0 of each
 // collection is its banner, the rest are its tokens in order. Drops and the
-// home-page category panels have their own photos. Run `npm run check:photos`
-// after editing to confirm there are no duplicates.
+// home-page category panels have their own photos. Keep every id unique when
+// editing; the shared package's tests fail on a duplicate.
 
 export const NFT_PHOTOS: Record<string, string[]> = {
   "cascade-house": [
