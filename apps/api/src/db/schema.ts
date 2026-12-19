@@ -46,6 +46,8 @@ export const collections = pgTable("collections", {
   supply: integer("supply").notNull(),
   royaltyPct: doublePrecision("royalty_pct").notNull().default(0),
   display: jsonb("display").$type<CollectionDisplay>().notNull(),
+  /** Followed by the chain indexer. Demo collections are not. */
+  indexed: boolean("indexed").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -103,8 +105,10 @@ export const holdings = pgTable(
 export const listings = pgTable(
   "listings",
   {
-    /** The marketplace contract's listing id. */
-    id: bigint("id", { mode: "number" }).primaryKey(),
+    /** The marketplace contract that holds the listing ("demo" for seeded data). */
+    marketplace: text("marketplace").notNull(),
+    /** The listing id inside that contract. */
+    id: bigint("id", { mode: "number" }).notNull(),
     contract: text("contract").notNull(),
     tokenId: tokenId("token_id").notNull(),
     seller: text("seller").notNull(),
@@ -115,13 +119,14 @@ export const listings = pgTable(
     opHash: text("op_hash"),
     createdAt: createdAt(),
   },
-  (t) => [index("listings_token_idx").on(t.contract, t.tokenId, t.status)],
+  (t) => [primaryKey({ columns: [t.marketplace, t.id] }), index("listings_token_idx").on(t.contract, t.tokenId, t.status)],
 );
 
 export const offers = pgTable(
   "offers",
   {
-    id: bigint("id", { mode: "number" }).primaryKey(),
+    marketplace: text("marketplace").notNull(),
+    id: bigint("id", { mode: "number" }).notNull(),
     kind: text("kind").$type<"item" | "collection" | "trait">().notNull(),
     contract: text("contract").notNull(),
     /** Set for item offers only. */
@@ -135,7 +140,11 @@ export const offers = pgTable(
     opHash: text("op_hash"),
     createdAt: createdAt(),
   },
-  (t) => [index("offers_token_idx").on(t.contract, t.tokenId, t.status), index("offers_bidder_idx").on(t.bidder)],
+  (t) => [
+    primaryKey({ columns: [t.marketplace, t.id] }),
+    index("offers_token_idx").on(t.contract, t.tokenId, t.status),
+    index("offers_bidder_idx").on(t.bidder),
+  ],
 );
 
 export const activity = pgTable(
@@ -233,3 +242,12 @@ export const likes = pgTable(
   },
   (t) => [primaryKey({ columns: [t.address, t.contract, t.tokenId] })],
 );
+
+/* ---------------------------------------------------------------- Indexer */
+
+/** The last fully indexed block level, per indexer. */
+export const indexerState = pgTable("indexer_state", {
+  name: text("name").primaryKey(),
+  level: integer("level").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

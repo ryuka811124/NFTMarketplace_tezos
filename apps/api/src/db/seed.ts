@@ -9,6 +9,8 @@ import type { Db } from "./client";
 import { activity, collectionStats, collections, drops, holdings, listings, offers, tokens } from "./schema";
 
 export const toMutez = (tez: number) => Math.round(tez * 1_000_000);
+/** Seeded listings and offers belong to no contract. */
+export const DEMO_MARKETPLACE = "demo";
 
 export async function isEmpty(db: Db) {
   const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(collections);
@@ -57,6 +59,7 @@ export async function seedDemo(db: Db, now = new Date()) {
       });
       // The best collection-wide offer is what the explore table shows.
       await tx.insert(offers).values({
+        marketplace: DEMO_MARKETPLACE,
         id: offerId++,
         kind: "collection",
         contract: c.contract,
@@ -89,6 +92,7 @@ export async function seedDemo(db: Db, now = new Date()) {
       if (listed.length) {
         await tx.insert(listings).values(
           listed.map((it) => ({
+            marketplace: DEMO_MARKETPLACE,
             id: listingId++,
             contract: c.contract,
             tokenId: it.id,
@@ -103,6 +107,7 @@ export async function seedDemo(db: Db, now = new Date()) {
       if (offered.length) {
         await tx.insert(offers).values(
           offered.map((it) => ({
+            marketplace: DEMO_MARKETPLACE,
             id: offerId++,
             kind: "item" as const,
             contract: c.contract,

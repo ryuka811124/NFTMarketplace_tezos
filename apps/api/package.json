@@ -9,6 +9,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+    "indexer": "tsx --env-file-if-exists=.env src/indexer/main.ts",
+    "indexer:smoke": "tsx scripts/indexer-smoke.ts",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts"
   },
