@@ -1,0 +1,5 @@
+# SmartPy output: test logs and compiled contracts
+out/
+build/
+__pycache__/
+.venv/
