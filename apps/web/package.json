@@ -9,6 +9,9 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@ecadlabs/beacon-types": "^4.9.0-ecad",
+    "@taquito/beacon-wallet": "^25.2.0",
+    "@taquito/taquito": "^25.2.0",
     "@terrastra/shared": "*",
     "lucide-react": "1.85.0",
     "next": "16.4.6",

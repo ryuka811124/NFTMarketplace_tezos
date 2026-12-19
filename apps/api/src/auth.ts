@@ -7,7 +7,8 @@
 //    signature is valid, spends the nonce, and opens a session cookie.
 
 import { createHash, randomBytes } from "node:crypto";
-import { getPkhfromPk, stringToBytes, verifySignature } from "@taquito/utils";
+import { getPkhfromPk, verifySignature } from "@taquito/utils";
+import { micheline } from "@terrastra/shared";
 
 export const NONCE_TTL_MS = 10 * 60_000;
 export const SESSION_TTL_MS = 30 * 24 * 3_600_000;
@@ -38,12 +39,7 @@ export function signInMessage(p: { domain: string; address: string; nonce: strin
   );
 }
 
-/** The bytes a wallet signs for a Micheline string: 05 01 <length:4 bytes> <utf8>. */
-export function micheline(message: string) {
-  const hex = stringToBytes(message);
-  const length = (hex.length / 2).toString(16).padStart(8, "0");
-  return `0501${length}${hex}`;
-}
+export { micheline };
 
 export type VerifyResult = { ok: true } | { ok: false; reason: string };
 

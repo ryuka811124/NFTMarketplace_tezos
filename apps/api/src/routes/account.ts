@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { validateAddress, ValidationResult } from "@taquito/utils";
 import { z } from "zod";
 import {
   hashToken,
@@ -15,6 +16,9 @@ import type { Config } from "../config";
 import type { Db } from "../db/client";
 import { authNonces, collections, likes, profiles, sessions, tokens, watchlist } from "../db/schema";
 import { address } from "./catalog";
+
+/** Sign-in also checks the address checksum; read routes accept demo addresses. */
+const realAddress = address.refine((v) => validateAddress(v) === ValidationResult.VALID, "invalid address checksum");
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -71,7 +75,7 @@ export function accountRoutes(app: FastifyInstance, db: Db, config: Config) {
   /* ------------------------------------------------------------- Sign-in */
 
   app.post("/v1/auth/nonce", authLimit, async (req) => {
-    const body = z.object({ address }).parse(req.body);
+    const body = z.object({ address: realAddress }).parse(req.body);
     const nonce = newNonce();
     const issuedAt = new Date();
     const expiresAt = new Date(issuedAt.getTime() + NONCE_TTL_MS);
