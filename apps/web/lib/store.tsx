@@ -1,14 +1,19 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { fakeAddr, getCollection, getItem, hashStr, type Item } from "./data";
+import { getCollection, getItem, type Item } from "./data";
+import { api, apiEnabled } from "./api";
+import { disconnectWallet, getBalance, restoreWallet, signMessage, type ConnectedAccount } from "./wallets";
 
-export type WalletProvider = string; // wallet display name, e.g. "MetaMask"
+export type WalletProvider = string; // wallet display name, e.g. "Temple"
 
 export interface Wallet {
   address: string;
+  publicKey: string;
   provider: WalletProvider;
   balance: number; // tez
+  /** Signed in to the Terrastra API with this wallet. */
+  signedIn: boolean;
 }
 
 export interface Toast {
@@ -38,7 +43,7 @@ interface Persisted {
 }
 
 const EMPTY: Persisted = { wallet: null, verified: false, cart: [], owned: [], listings: {}, watch: [], liked: [], offers: [], minted: [] };
-const LS_KEY = "terrastra.v1";
+const LS_KEY = "terrastra.v2";
 
 interface Ctx extends Persisted {
   hydrated: boolean;
@@ -50,7 +55,9 @@ interface Ctx extends Persisted {
   setWalletOpen(v: boolean): void;
   setCartOpen(v: boolean): void;
   setKycOpen(v: boolean): void;
-  connect(p: WalletProvider, address?: string): void;
+  connect(account: ConnectedAccount): Promise<void>;
+  /** Sign in to the API with the connected wallet (asks the wallet to sign). */
+  signIn(): Promise<boolean>;
   disconnect(): void;
   setVerified(v: boolean): void;
   toggleCart(key: string): void;
@@ -87,11 +94,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const tid = useRef(1);
 
   useEffect(() => {
+    let saved: Persisted = EMPTY;
     try {
       const raw = localStorage.getItem(LS_KEY);
-      if (raw) setS({ ...EMPTY, ...JSON.parse(raw) });
+      if (raw) saved = { ...EMPTY, ...JSON.parse(raw) };
     } catch {}
+    // A wallet is only kept if the wallet itself still grants this site access.
+    setS({ ...saved, wallet: null });
     setHydrated(true);
+    if (!saved.wallet) return;
+    const remembered = saved.wallet;
+    restoreWallet().then(async (account) => {
+      if (!account || account.address !== remembered.address) return;
+      let signedIn = false;
+      let me: Awaited<ReturnType<typeof api.me>> | null = null;
+      if (apiEnabled()) {
+        me = await api.me().catch(() => null);
+        signedIn = me?.profile.address === account.address;
+      }
+      const balance = await getBalance(account.address).catch(() => remembered.balance);
+      setS((x) => ({
+        ...x,
+        wallet: { ...remembered, publicKey: account.publicKey, balance, signedIn },
+        ...(me && signedIn ? { watch: me.watchlist, liked: me.likes } : {}),
+      }));
+    });
   }, []);
 
   useEffect(() => {
@@ -121,17 +148,54 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [s.wallet]
   );
 
+  const latest = useRef(s);
+  latest.current = s;
+
+  /** Sign in to the API and merge the account's watchlist and likes with this browser's. */
+  const signIn = useCallback(async () => {
+    const w = latest.current.wallet;
+    if (!w || !apiEnabled()) return false;
+    try {
+      const challenge = await api.nonce(w.address);
+      const signature = await signMessage(challenge.message);
+      await api.verify({ address: w.address, nonce: challenge.nonce, publicKey: w.publicKey, signature });
+      const me = await api.me();
+      const local = latest.current;
+      // Keep anything saved in this browser before signing in.
+      await Promise.allSettled([
+        ...local.watch.filter((slug) => !me.watchlist.includes(slug)).map((slug) => api.watch(slug, true)),
+        ...local.liked.filter((key) => !me.likes.includes(key)).map((key) => api.like(key, true)),
+      ]);
+      setS((x) => ({
+        ...x,
+        wallet: x.wallet && { ...x.wallet, signedIn: true },
+        watch: [...new Set([...me.watchlist, ...x.watch])],
+        liked: [...new Set([...me.likes, ...x.liked])],
+      }));
+      toast({ title: "Signed in", body: "Your watchlist and likes now follow your wallet.", tone: "ok" });
+      return true;
+    } catch (err) {
+      toast({ title: "Not signed in", body: err instanceof Error ? err.message : "The wallet did not sign.", tone: "warn" });
+      return false;
+    }
+  }, [toast]);
+
   const connect = useCallback(
-    (provider: WalletProvider, addr?: string) => {
-      const address = addr ?? fakeAddr(hashStr(provider + Date.now()));
-      setS((x) => ({ ...x, wallet: { address, provider, balance: 18_420.5 } }));
+    async (account: ConnectedAccount) => {
+      const wallet: Wallet = { address: account.address, publicKey: account.publicKey, provider: account.walletName, balance: 0, signedIn: false };
+      latest.current = { ...latest.current, wallet };
+      setS((x) => ({ ...x, wallet }));
       setWalletOpen(false);
-      toast({ title: `Connected with ${provider}`, tone: "ok" });
+      toast({ title: `Connected with ${account.walletName}`, tone: "ok" });
+      getBalance(account.address)
+        .then((balance) => setS((x) => (x.wallet?.address === account.address ? { ...x, wallet: { ...x.wallet, balance } } : x)))
+        .catch(() => toast({ title: "Balance unavailable", body: "The Tezos node did not answer. Try again shortly.", tone: "warn" }));
+      if (apiEnabled()) await signIn();
       const fn = pending.current;
       pending.current = null;
       if (fn) setTimeout(fn, 50);
     },
-    [toast]
+    [toast, signIn]
   );
 
   const value = useMemo<Ctx>(
@@ -147,8 +211,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setCartOpen,
       setKycOpen,
       connect,
+      signIn,
       disconnect: () => {
+        const wasSignedIn = s.wallet?.signedIn;
         setS((x) => ({ ...x, wallet: null, verified: false }));
+        void disconnectWallet();
+        if (wasSignedIn) void api.logout().catch(() => {});
         toast({ title: "Wallet disconnected", tone: "info" });
       },
       setVerified: (v) => setS((x) => ({ ...x, verified: v })),
@@ -183,10 +251,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           delete listings[key];
           return { ...x, listings };
         }),
-      toggleWatch: (slug) =>
-        setS((x) => ({ ...x, watch: x.watch.includes(slug) ? x.watch.filter((w) => w !== slug) : [...x.watch, slug] })),
-      toggleLike: (key) =>
-        setS((x) => ({ ...x, liked: x.liked.includes(key) ? x.liked.filter((w) => w !== key) : [...x.liked, key] })),
+      toggleWatch: (slug) => {
+        const on = !s.watch.includes(slug);
+        setS((x) => ({ ...x, watch: on ? [...x.watch, slug] : x.watch.filter((w) => w !== slug) }));
+        if (s.wallet?.signedIn) {
+          api.watch(slug, on).catch(() => {
+            setS((x) => ({ ...x, watch: on ? x.watch.filter((w) => w !== slug) : [...x.watch, slug] }));
+            toast({ title: "Watchlist not saved", body: "Check your connection and try again.", tone: "warn" });
+          });
+        }
+      },
+      toggleLike: (key) => {
+        const on = !s.liked.includes(key);
+        setS((x) => ({ ...x, liked: on ? [...x.liked, key] : x.liked.filter((w) => w !== key) }));
+        if (s.wallet?.signedIn) {
+          api.like(key, on).catch(() => {
+            setS((x) => ({ ...x, liked: on ? x.liked.filter((w) => w !== key) : [...x.liked, key] }));
+            toast({ title: "Like not saved", body: "Check your connection and try again.", tone: "warn" });
+          });
+        }
+      },
       placeOffer: (o) => setS((x) => ({ ...x, offers: [{ ...o, agoMin: 0 }, ...x.offers] })),
       addMinted: (m) => setS((x) => ({ ...x, minted: [m, ...x.minted] })),
       toast,
@@ -198,7 +282,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ...item, owner: s.wallet?.address ?? item.owner, price: s.listings[item.key] ?? null };
       },
     }),
-    [s, hydrated, toasts, walletOpen, cartOpen, kycOpen, checkout, connect, toast, dismiss, requireWallet]
+    [s, hydrated, toasts, walletOpen, cartOpen, kycOpen, checkout, connect, signIn, toast, dismiss, requireWallet]
   );
 
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;

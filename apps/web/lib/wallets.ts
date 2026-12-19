@@ -1,9 +1,13 @@
-// Wallets offered in the Connect Wallet modal, and the one function the
-// modal calls to connect. The UI never talks to a wallet directly.
+// Wallets offered in the Connect Wallet modal, and the functions the app uses
+// to talk to them. Every tile opens the Beacon (octez.connect) wallet picker,
+// which also lists Umami, mobile wallets by QR code and MetaMask through the
+// Tezos Snap. Taquito and Beacon load only in the browser, on first use.
 
-import { fakeAddr, hashStr } from "./data";
+import type { BeaconWallet } from "@taquito/beacon-wallet";
+import { micheline } from "@terrastra/shared";
+import { NETWORK, RPC_URL } from "./chain";
 
-export type WalletId = "metamask" | "phantom" | "trust" | "temple" | "kukai";
+export type WalletId = "temple" | "kukai" | "metamask";
 
 export interface WalletInfo {
   id: WalletId;
@@ -14,26 +18,82 @@ export interface WalletInfo {
 }
 
 export const WALLETS: WalletInfo[] = [
-  { id: "metamask", name: "MetaMask", icon: "/wallets/metamask.svg", color: "#f6851b" },
-  { id: "phantom", name: "Phantom", icon: "/wallets/phantom.svg", color: "#ab9ff2" },
-  { id: "trust", name: "Trust Wallet", icon: "/wallets/trust.svg", color: "#0500ff" },
   { id: "temple", name: "Temple", icon: "/wallets/temple.png", color: "#ff7a2f", plate: "#ffffff" },
   { id: "kukai", name: "Kukai", icon: "/wallets/kukai.png", color: "#4b6bfb" },
+  // MetaMask signs Tezos operations through the Tezos Wallet Snap.
+  { id: "metamask", name: "MetaMask", icon: "/wallets/metamask.svg", color: "#f6851b" },
 ];
 
 export const walletById = (id: WalletId) => WALLETS.find((w) => w.id === id)!;
 
-/**
- * Connect to the chosen wallet and return the address it approved.
- *
- * TODO(blockchain): replace this simulated body with the real connection:
- *   - Temple, Kukai: Beacon (TZIP-10) through Taquito's BeaconWallet.
- *   - MetaMask: the Tezos Snap, or EIP-1193 (window.ethereum) if EVM is used.
- *   - Trust Wallet: its injected provider, or WalletConnect on mobile.
- *   - Phantom: window.phantom.
- * Throw an Error to cancel; the modal returns the button to its idle state.
- */
-export async function connectWallet(id: WalletId): Promise<{ address: string }> {
-  await new Promise((r) => setTimeout(r, 900));
-  return { address: fakeAddr(hashStr(id + Date.now())) };
+export interface ConnectedAccount {
+  address: string;
+  publicKey: string;
+  /** The wallet's own name, as Beacon reports it. */
+  walletName: string;
+}
+
+let walletPromise: Promise<BeaconWallet> | null = null;
+
+/** The one Beacon wallet client for this page, created on first use. */
+export function getWallet(): Promise<BeaconWallet> {
+  if (typeof window === "undefined") return Promise.reject(new Error("wallets are only available in the browser"));
+  walletPromise ??= (async () => {
+    const { BeaconWallet } = await import("@taquito/beacon-wallet");
+    const { NetworkType } = await import("@ecadlabs/beacon-types");
+    return new BeaconWallet({
+      name: "Terrastra",
+      iconUrl: `${window.location.origin}/brand/terrastra-mark.png`,
+      network: { type: NETWORK === "mainnet" ? NetworkType.MAINNET : NetworkType.SHADOWNET, rpcUrl: RPC_URL },
+    });
+  })();
+  return walletPromise;
+}
+
+async function accountOf(wallet: BeaconWallet): Promise<ConnectedAccount | null> {
+  const active = await wallet.client.getActiveAccount();
+  if (!active) return null;
+  return { address: active.address, publicKey: active.publicKey ?? "", walletName: active.origin?.id ?? "Wallet" };
+}
+
+/** Ask the user to connect. Throws when they cancel or the wallet refuses. */
+export async function connectWallet(_preferred?: WalletId): Promise<ConnectedAccount> {
+  const wallet = await getWallet();
+  await wallet.requestPermissions();
+  const account = await accountOf(wallet);
+  if (!account) throw new Error("No account was shared by the wallet");
+  return account;
+}
+
+/** The account from an earlier visit, if the wallet still grants it. */
+export async function restoreWallet(): Promise<ConnectedAccount | null> {
+  try {
+    return await accountOf(await getWallet());
+  } catch {
+    return null;
+  }
+}
+
+export async function disconnectWallet() {
+  if (!walletPromise) return;
+  try {
+    await (await walletPromise).clearActiveAccount();
+  } catch {
+    // already disconnected
+  }
+}
+
+/** Ask the wallet to sign a readable message. Returns the signature. */
+export async function signMessage(message: string): Promise<string> {
+  const wallet = await getWallet();
+  const { SigningType } = await import("@ecadlabs/beacon-types");
+  const { signature } = await wallet.client.requestSignPayload({ signingType: SigningType.MICHELINE, payload: micheline(message) });
+  return signature;
+}
+
+/** Spendable balance in tez, read from the RPC node. */
+export async function getBalance(address: string): Promise<number> {
+  const res = await fetch(`${RPC_URL}/chains/main/blocks/head/context/contracts/${address}/balance`);
+  if (!res.ok) throw new Error(`balance request failed (${res.status})`);
+  return Number(await res.json()) / 1_000_000;
 }

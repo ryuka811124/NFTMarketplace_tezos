@@ -42,6 +42,8 @@ describe("wallet sign-in and account", () => {
     assert.ok(body.message.includes(body.nonce));
     assert.doesNotMatch(body.message, /\n/);
     assert.equal((await call("POST", "/v1/auth/nonce", { body: { address: "nope" } })).status, 400);
+    const badChecksum = w.address.slice(0, -1) + (w.address.endsWith("a") ? "b" : "a");
+    assert.equal((await call("POST", "/v1/auth/nonce", { body: { address: badChecksum } })).status, 400);
   });
 
   test("an ed25519 wallet signs in and manages its account", async () => {
