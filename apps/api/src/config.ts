@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const Env = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
-  HOST: z.string().default("0.0.0.0"),
+  HOST: z.string().default("127.0.0.1"),
   DATABASE_URL: z.string().optional().transform((v) => v || undefined),
   PGLITE_DIR: z.string().default(".data/pglite"),
   CORS_ORIGINS: z

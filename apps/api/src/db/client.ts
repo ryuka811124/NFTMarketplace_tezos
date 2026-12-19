@@ -1,6 +1,7 @@
 // One database layer for two engines: PostgreSQL in production (DATABASE_URL)
 // and embedded PGlite for local development and tests, so neither needs Docker.
 
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
@@ -35,6 +36,8 @@ export async function openDatabase(opts: { url?: string; pgliteDir?: string }): 
     };
   }
   const dir = opts.pgliteDir && opts.pgliteDir !== "memory" ? opts.pgliteDir : undefined;
+  // PGlite creates only the last folder of the path, so make the parents first.
+  if (dir) mkdirSync(dir, { recursive: true });
   const client = new PGlite(dir);
   await client.waitReady;
   const db = drizzlePglite(client, { schema });
