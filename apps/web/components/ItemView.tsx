@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Building2, Check, Clock, FileText, Gamepad2, Heart, Maximize2, Plus, Send, Share2, ShieldCheck, Tag, Users, X } from "lucide-react";
+import { Bell, Building2, Check, Clock, FileText, Gamepad2, Heart, Maximize2, Plus, Send, Share2, ShieldCheck, Tag, Users, X } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import CollectionLogo from "@/components/CollectionLogo";
 import ActivityTable from "@/components/ActivityTable";
 import { ItemCard, OwnerChip } from "@/components/Cards";
+import AlertModal from "@/components/AlertModal";
 import { ListModal, OfferModal, TransferModal } from "@/components/TradeModals";
 import { AreaChart, CatBadge, Empty, Tez, Usd, Verified } from "@/components/ui";
 import type { ItemDetail, Page } from "@/lib/api";
@@ -53,6 +54,7 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
   const [offerOpen, setOfferOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
+  const [alertOpen, setAlertOpen] = useState(false);
   const tx = useTx();
   const [range, setRange] = useState(60);
 
@@ -220,6 +222,9 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
                     <button className={`btn ${buyable ? "btn-ghost" : "btn-primary"} flex-1 h-12 text-[15px]`} onClick={() => store.requireWallet(() => setOfferOpen(true))}>
                       Make offer
                     </button>
+                    <button className="btn btn-ghost h-12 w-12 px-0" onClick={() => store.requireSignIn(() => setAlertOpen(true))} aria-label="Price alert" title="Price alert">
+                      <Bell className="w-4 h-4" />
+                    </button>
                   </>
                 )}
               </div>
@@ -368,6 +373,7 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
       )}
       <OfferModal open={offerOpen} onClose={() => setOfferOpen(false)} c={c} item={detail.item} />
       <ListModal open={listOpen} onClose={() => setListOpen(false)} c={c} item={detail.item} held={held} />
+      <AlertModal open={alertOpen} onClose={() => setAlertOpen(false)} c={c} item={detail.item} />
       <TransferModal open={sendOpen} onClose={() => setSendOpen(false)} c={c} item={detail.item} held={held} />
     </div>
   );

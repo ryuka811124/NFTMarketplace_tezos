@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LogOut, Menu, Moon, Search, ShieldCheck, ShoppingBag, Sun, User, Wallet, X } from "lucide-react";
+import { LogOut, Menu, Moon, Search, Settings, ShieldCheck, ShoppingBag, Sun, User, Wallet, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useCatalog } from "@/lib/catalog";
 import { shortAddr, type Collection, type Item } from "@/lib/data";
@@ -11,6 +11,7 @@ import { useApi } from "@/lib/use-api";
 import { useMarkets } from "@/lib/market";
 import { LivePrice, Pct } from "./Market";
 import Artwork from "./Artwork";
+import Bell from "./Bell";
 import CollectionLogo from "./CollectionLogo";
 import { Avatar, CatBadge, Tez, TezMark, Verified } from "./ui";
 
@@ -196,6 +197,7 @@ export default function Header() {
         <XtzPill />
         <div className="flex items-center gap-1">
           <ThemeToggle />
+          <Bell />
           <button onClick={() => store.setCartOpen(true)} className="relative w-10 h-10 grid place-items-center rounded-full hover:bg-card-2 text-muted hover:text-fg" aria-label="Cart">
             <ShoppingBag className="w-[18px] h-[18px]" />
             {store.cart.length > 0 && <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-brand text-brand-ink text-[10px] font-bold grid place-items-center">{store.cart.length}</span>}
@@ -221,6 +223,9 @@ export default function Header() {
                   <div className="h-px bg-line my-1" />
                   <Link href="/profile" className="flex items-center gap-2 px-3 h-10 rounded-lg hover:bg-card-2 text-sm">
                     <User className="w-4 h-4" /> Profile
+                  </Link>
+                  <Link href="/settings" className="flex items-center gap-2 px-3 h-10 rounded-lg hover:bg-card-2 text-sm">
+                    <Settings className="w-4 h-4" /> Settings
                   </Link>
                   {!store.verified && (
                     <button onClick={() => store.setKycOpen(true)} className="w-full flex items-center gap-2 px-3 h-10 rounded-lg hover:bg-card-2 text-sm">

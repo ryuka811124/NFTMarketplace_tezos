@@ -13,6 +13,7 @@
     "indexer": "tsx --env-file-if-exists=.env src/indexer/main.ts",
     "deploy": "tsx scripts/deploy.ts",
     "deploy:check": "tsx scripts/deploy.ts --check",
+    "push:keys": "tsx scripts/push-keys.ts",
     "indexer:smoke": "tsx scripts/indexer-smoke.ts",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts"
@@ -22,19 +23,25 @@
     "@fastify/cookie": "^11.1.6",
     "@fastify/cors": "^11.4.3",
     "@fastify/rate-limit": "^11.3.0",
+    "@fastify/websocket": "^11.3.8",
     "@taquito/utils": "^25.2.0",
     "@terrastra/shared": "*",
     "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
+    "nodemailer": "^10.6.8",
     "pg": "^8.23.1",
     "sharp": "^0.35.6",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@taquito/signer": "^25.2.0",
     "@taquito/taquito": "^25.2.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.15.0",
+    "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.18.2",
     "drizzle-kit": "^0.31.11"
   }
 }

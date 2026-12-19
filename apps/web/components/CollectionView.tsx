@@ -2,10 +2,11 @@
 
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Building2, ChevronDown, Copy, Gamepad2, Globe, LayoutGrid, Rows3, Search, ShieldCheck, ShoppingCart, Star, Zap } from "lucide-react";
+import { Bell, Building2, ChevronDown, Copy, Gamepad2, Globe, LayoutGrid, Rows3, Search, ShieldCheck, ShoppingCart, Star, Zap } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import CollectionLogo from "@/components/CollectionLogo";
 import { ItemCard } from "@/components/Cards";
+import AlertModal from "@/components/AlertModal";
 import ActivityTable from "@/components/ActivityTable";
 import { OfferModal } from "@/components/TradeModals";
 import { AreaChart, Avatar, Bars, CardSkeletons, CatBadge, Empty, Stat, Tez, Verified } from "@/components/ui";
@@ -23,6 +24,7 @@ export default function CollectionView({ initial }: { initial: Collection }) {
   const c = useCollection(initial.slug) ?? initial;
   const store = useStore();
   const [tab, setTab] = useState<Tab>("items");
+  const [alertOpen, setAlertOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const cheapest = useApi<Page>(`/v1/collections/${c.slug}/items?status=listed&sort=low&limit=20`).data?.items.map(store.view).find((x) => x.price != null && !isMine(store, x));
   const watched = store.watch.includes(c.slug);
@@ -70,6 +72,9 @@ export default function CollectionView({ initial }: { initial: Collection }) {
             <button onClick={() => store.toggleWatch(c.slug)} className="btn btn-ghost">
               <Star className={`w-4 h-4 ${watched ? "fill-sand text-sand" : ""}`} /> {watched ? "Watching" : "Watch"}
             </button>
+            <button onClick={() => store.requireSignIn(() => setAlertOpen(true))} className="btn btn-ghost">
+              <Bell className="w-4 h-4" /> Alert
+            </button>
             <button
               className="btn btn-primary"
               disabled={!cheapest}
@@ -82,6 +87,7 @@ export default function CollectionView({ initial }: { initial: Collection }) {
             </button>
           </div>
           <OfferModal open={offerOpen} onClose={() => setOfferOpen(false)} c={c} />
+          <AlertModal open={alertOpen} onClose={() => setAlertOpen(false)} c={c} />
         </div>
 
         {/* stats band */}

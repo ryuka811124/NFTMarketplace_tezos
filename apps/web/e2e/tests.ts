@@ -26,7 +26,7 @@ const connect = async ({ page, base }: Run, path: string) => {
   await page.goto(base);
   await page.getByRole("button", { name: /connect/i }).first().click();
   await page.locator(".wg-tile").first().click();
-  await page.getByText("Connected with Test wallet").waitFor();
+  await page.getByText("Signed in").first().waitFor();
   await page.goto(base + path);
 };
 /** Every operation the wallet was asked to send on this page. */
@@ -40,7 +40,7 @@ async function confirmed(page: Page) {
 
 export const tests: Record<string, (r: Run) => Promise<void>> = {
   "the main pages open": async ({ page, base }) => {
-    for (const path of ["/", "/explore", "/explore?view=items", `/collection/${ON_CHAIN}`, `/item/${ON_CHAIN}/2`, "/item/azure-cove/100", "/drops", "/create", "/profile"]) {
+    for (const path of ["/", "/explore", "/explore?view=items", `/collection/${ON_CHAIN}`, `/item/${ON_CHAIN}/2`, "/item/azure-cove/100", "/drops", "/create", "/profile", "/settings", "/developers"]) {
       const res = await page.goto(base + path);
       assert.equal(res?.status(), 200, path);
       await page.locator("main h1, main h2").first().waitFor();
@@ -194,5 +194,48 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     await r.page.getByRole("button", { name: "Sign in" }).click();
     await r.page.getByText("Signed in").first().waitFor();
     assert.equal(await me(), 200);
+  },
+
+  "edit the profile and set alerts": async (r) => {
+    await connect(r, "/settings");
+    await r.page.getByLabel("Name", { exact: true }).fill("Test collector");
+    await r.page.locator("input[type=file]").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: await r.page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 300 } }) });
+    await r.page.locator('main img[src*="/v1/media/"]').waitFor();
+    await r.page.getByRole("button", { name: "Save profile" }).click();
+    await r.page.getByText("Profile saved").waitFor();
+    await r.page.goto(`${r.base}/profile/${r.wallet}`);
+    await r.page.getByRole("heading", { name: "Test collector" }).waitFor();
+
+    // The floor is under the alert's price already, so it speaks at once.
+    await r.page.goto(`${r.base}/collection/azure-cove`);
+    await r.page.getByRole("button", { name: "Alert", exact: true }).click();
+    await r.page.getByLabel("Alert price in tez").fill("9999999");
+    await r.page.getByRole("button", { name: "Set alert" }).click();
+    await r.page.getByText("Alert set").waitFor();
+    await r.page.getByRole("button", { name: "Notifications, 1 unread" }).waitFor({ timeout: 45_000 }); // over the live stream
+    await r.page.getByRole("button", { name: "Notifications, 1 unread" }).click();
+    await r.page.getByRole("button", { name: /floor is/ }).click();
+    await r.page.getByRole("button", { name: "Notifications", exact: true }).waitFor();
+
+    await r.page.goto(`${r.base}/drops`);
+    await r.page.getByRole("button", { name: "Remind me" }).first().click();
+    await r.page.getByRole("button", { name: "Reminder on" }).first().waitFor();
+    await r.page.goto(`${r.base}/settings`);
+    await r.page.getByText("Drop reminder:").waitFor();
+  },
+
+  "developer keys work, and are shown once": async (r) => {
+    await connect(r, "/developers");
+    await r.page.getByLabel("Key name").fill("Arena");
+    await r.page.getByRole("button", { name: "Create key" }).click();
+    const key = (await r.page.getByRole("button", { name: /^tsk_/ }).innerText()).trim();
+    const use = async (k: string) => (await fetch(`${r.api}/v1/drops`, { headers: { "x-api-key": k } })).status;
+    assert.equal(await use(key), 200);
+    await r.page.reload();
+    await r.page.getByText(key.slice(0, 10)).waitFor();
+    assert.equal(await r.page.getByText(key).count(), 0);
+    await r.page.getByRole("button", { name: "Revoke Arena" }).click();
+    await r.page.getByText("Key revoked").waitFor();
+    assert.equal(await use(key), 401);
   },
 };

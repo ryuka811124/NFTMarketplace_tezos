@@ -24,7 +24,7 @@ next start fills a new one.
 | `npm run lint` | Type-checks every workspace. |
 | `npm test` | Runs the shared, API and indexer tests (the API tests use an in-memory database). |
 | `npm run build` | Builds the web app. |
-| `npm run indexer` | Follows the chain through TzKT as a separate process and writes collections, owners, listings, offers, drops and sales to the database. Needs `DATABASE_URL`; with the embedded database the API runs the indexer itself. |
+| `npm run indexer` | Follows the chain through TzKT as a separate process, writes collections, owners, listings, offers, drops and sales to the database, and runs the background jobs. Needs `DATABASE_URL`; with the embedded database the API runs the indexer itself. |
 | `npm run test:e2e -w @terrastra/web` | Builds the site and tests it in Chrome with a test wallet and a stand-in Tezos node: buying, listing, offers, transfers, drop mints and sign-in. Run `python contracts/build.py all` first. |
 | `npm run check:calls -w @terrastra/web` | Checks every contract call the site can send against the compiled contracts, on a test node. Sends nothing. Run `python contracts/build.py all` first. |
 | `npm run deploy:check -w @terrastra/api` | Type-checks the compiled contracts on a test node. `npm run deploy` originates them: see [contracts/README.md](contracts/README.md). |
@@ -35,7 +35,7 @@ next start fills a new one.
 | Folder | What it holds |
 |---|---|
 | `apps/web` | The Next.js front end, with wallet connection through Beacon and sign-in to the API. |
-| `apps/api` | The Fastify API on PostgreSQL (Drizzle ORM): catalogue, search, activity, wallet sign-in, profiles, watchlists, likes, uploads with IPFS pinning and an image proxy, plus the TzKT indexer. |
+| `apps/api` | The Fastify API on PostgreSQL (Drizzle ORM): catalogue, search, activity, wallet sign-in, profiles, watchlists, likes, uploads with IPFS pinning and an image proxy, notifications (site, email, Telegram, browser), price alerts, a live stream, partner keys and webhooks, plus the TzKT indexer and a job queue. |
 | `packages/shared` | Types, formatting helpers and the sign-in message encoding, shared by the web app and the API. |
 | `contracts` | The SmartPy contracts (marketplace, collections, drops, verification registry, property units, rent, multisig), their scenarios and the build for origination. |
 

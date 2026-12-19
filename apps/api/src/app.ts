@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
+import websocket from "@fastify/websocket";
 import { eq } from "drizzle-orm";
 import { ZodError } from "zod";
 import type { Config } from "./config";
@@ -14,23 +15,37 @@ import { mediaLibrary } from "./media/library";
 import type { Pinner } from "./media/pin";
 import { catalogRoutes } from "./routes/catalog";
 import { mediaRoutes } from "./routes/media";
+import { notificationRoutes } from "./routes/notifications";
+import { partnerKeys, partnerRoutes } from "./routes/partners";
+import { streamRoutes } from "./routes/stream";
+import type { SendMail } from "./notify/channels";
+import type { Secrets } from "./secret";
 
 export interface AppDeps {
   config: Config;
   database: Database;
   blobs: Blobs;
   pinner: Pinner;
+  secrets: Secrets;
+  /** Sends email. Null when it is not set up. */
+  mail: SendMail | null;
 }
 
-export async function buildApp({ config, database, blobs, pinner }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, blobs, pinner, secrets, mail }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.NODE_ENV === "test" ? false : { level: "info" },
-    trustProxy: true,
+    trustProxy: (_address: string, hop: number) => hop < config.TRUST_PROXY,
   });
 
   await app.register(cookie);
   await app.register(cors, { origin: config.CORS_ORIGINS, credentials: true, methods: ["GET", "POST", "PUT", "DELETE"] });
-  await app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
+  partnerKeys(app, database.db);
+  await app.register(rateLimit, {
+    timeWindow: "1 minute",
+    max: (req) => (req.partner && req.partner !== "bad" ? 1_200 : 300),
+    keyGenerator: (req) => (req.partner && req.partner !== "bad" ? `key ${req.partner.id}` : req.ip),
+  });
+  await app.register(websocket, { options: { maxPayload: 1024 } });
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof ZodError) {
@@ -66,6 +81,9 @@ export async function buildApp({ config, database, blobs, pinner }: AppDeps): Pr
   });
   catalogRoutes(app, database.db);
   accountRoutes(app, database.db, config);
+  notificationRoutes(app, database.db, config, secrets, mail);
+  partnerRoutes(app, database.db, config, secrets);
+  streamRoutes(app, database.db, config);
   mediaRoutes(app, mediaLibrary(database.db, blobs, pinner, config), pinner, config);
   return app;
 }

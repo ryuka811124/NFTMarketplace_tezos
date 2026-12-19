@@ -40,6 +40,25 @@ const Env = z.object({
   MARKET_FEE_BPS: z.coerce.number().int().min(0).max(1000).default(150),
   /** Record XTZ/USD from Coinbase every minute. */
   RATES_ENABLED: z.string().default("true").transform((v) => v === "true"),
+  /** Signs links and encrypts private files. Required in production. */
+  APP_SECRET: optional,
+  /** Proxies in front of the API whose X-Forwarded-For can be believed. */
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  /** The site, as people open it: used in messages. */
+  SITE_URL: z.string().default("http://localhost:3000").transform((v) => v.replace(/\/$/, "")),
+  /** This API, as the outside reaches it. */
+  API_PUBLIC_URL: z.string().default("http://localhost:4000").transform((v) => v.replace(/\/$/, "")),
+  /** smtps://user:password@host, and the sender's address. */
+  SMTP_URL: optional,
+  MAIL_FROM: z.string().default("Terrastra <notifications@localhost>"),
+  TELEGRAM_BOT_TOKEN: optional,
+  TELEGRAM_BOT_NAME: optional,
+  /** Browser notifications. Make a pair with: npm run push:keys -w @terrastra/api */
+  VAPID_PUBLIC_KEY: optional,
+  VAPID_PRIVATE_KEY: optional,
+  /** Let webhooks reach private addresses. For tests only. */
+  WEBHOOKS_ALLOW_PRIVATE: z.string().default("false").transform((v) => v === "true"),
+  API_KEY_DAILY_QUOTA: z.coerce.number().int().positive().default(50_000),
   /** Where uploads and resized images are kept, unless an S3 bucket is set. */
   MEDIA_DIR: z.string().default(".data/media"),
   MEDIA_MAX_MB: z.coerce.number().positive().max(500).default(50),

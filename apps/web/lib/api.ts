@@ -127,6 +127,55 @@ export interface DayStats {
   listedPct: number;
 }
 
+/* -------------------------------------------------------- Notifications */
+
+export interface Inbox {
+  unread: number;
+  notifications: { id: number; topic: string; title: string; body: string; href: string; read: boolean; at: string }[];
+  nextBefore: number | null;
+}
+
+export interface Channels {
+  /** What this server can send through: the bot's name, the push key. */
+  available: { email: boolean; telegram: string | null; push: string | null };
+  topics: string[];
+  /** Topics that are shown on the site only. */
+  muted: string[];
+  email: string | null;
+  emailPending: string | null;
+  telegram: boolean;
+  browsers: number;
+}
+
+export interface Alert {
+  id: number;
+  kind: "floor_below" | "floor_above" | "price_below" | "drop";
+  slug: string;
+  tokenId: number | null;
+  price: number | null;
+  active: boolean;
+  firedAt: string | null;
+}
+
+export interface ApiKey {
+  id: number;
+  name: string;
+  prefix: string;
+  dailyQuota: number;
+  usedToday: number;
+  createdAt: string;
+}
+
+export interface Webhook {
+  id: number;
+  url: string;
+  events: string[];
+  slug: string | null;
+  active: boolean;
+  failures: number;
+  lastStatus: string | null;
+}
+
 /* ---------------------------------------------------------------- Account */
 
 export interface Profile {
@@ -155,6 +204,23 @@ export const api = {
     const [slug, id] = key.split(":");
     return call<{ likes: number }>(on ? "PUT" : "DELETE", `/v1/me/likes/${encodeURIComponent(slug)}/${Number(id)}`);
   },
+  markRead: (ids?: number[]) => call<{ unread: number }>("POST", "/v1/me/notifications/read", ids ? { ids } : {}),
+  mute: (muted: string[]) => call<{ muted: string[] }>("PUT", "/v1/me/channels", { muted }),
+  emailSet: (email: string) => call<{ pending: string }>("PUT", "/v1/me/email", { email }),
+  emailVerify: (code: string) => call<{ email: string }>("POST", "/v1/email/verify", { code }),
+  emailRemove: () => call("DELETE", "/v1/me/email"),
+  unsubscribe: (address: string, token: string) => call("POST", `/v1/email/unsubscribe?address=${encodeURIComponent(address)}&token=${encodeURIComponent(token)}`),
+  telegramLink: () => call<{ url: string }>("POST", "/v1/me/telegram"),
+  telegramRemove: () => call("DELETE", "/v1/me/telegram"),
+  pushAdd: (s: { endpoint: string; keys: { p256dh: string; auth: string } }) => call("POST", "/v1/me/push", s),
+  pushRemove: (endpoint: string) => call("DELETE", "/v1/me/push", { endpoint }),
+  alertAdd: (a: { kind: Alert["kind"]; slug: string; tokenId?: number; price?: number }) => call<{ alert: Alert }>("POST", "/v1/me/alerts", a),
+  alertRemove: (id: number) => call("DELETE", `/v1/me/alerts/${id}`),
+  keyAdd: (name: string) => call<{ id: number; key: string }>("POST", "/v1/me/api-keys", { name }),
+  keyRemove: (id: number) => call("DELETE", `/v1/me/api-keys/${id}`),
+  webhookAdd: (w: { url: string; events: string[]; slug?: string }) => call<Webhook & { secret: string }>("POST", "/v1/me/webhooks", w),
+  webhookRemove: (id: number) => call("DELETE", `/v1/me/webhooks/${id}`),
+  webhookTest: (id: number) => call("POST", `/v1/me/webhooks/${id}/test`),
   upload: (file: Blob) => call<Upload>("POST", "/v1/media", file),
   /** Pins the picture and its metadata. Returns the URI for the token. */
   metadata: (d: TokenDraft) => call<{ uri: string }>("POST", "/v1/metadata", d),

@@ -71,6 +71,13 @@
       "when": 1797689372748,
       "tag": "0009_media",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797690863690,
+      "tag": "0010_messages_and_partners",
+      "breakpoints": true
     }
   ]
 }

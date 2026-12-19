@@ -5,7 +5,7 @@ import type { Db } from "../db/client";
 
 const category = z.enum(["estate", "games", "art"]);
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
-const csv = z.string().transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean));
+export const csv = z.string().transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean));
 const many = z.union([z.string(), z.array(z.string())]).transform((v) => (Array.isArray(v) ? v : [v]));
 export const address = z.string().regex(/^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/, "not a Tezos address");
 

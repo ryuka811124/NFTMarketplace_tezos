@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Copy, Globe } from "lucide-react";
 import ActivityTable from "@/components/ActivityTable";
 import { CollectionCard, ItemCard } from "@/components/Cards";
-import { Avatar, CardSkeletons, Empty } from "@/components/ui";
+import { ProfilePicture } from "@/components/ProfilePicture";
+import { CardSkeletons, Empty } from "@/components/ui";
 import type { Profile } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
 import { shortAddr } from "@/lib/data";
@@ -33,7 +34,7 @@ export default function AccountView({ profile }: { profile: Profile }) {
       </div>
       <div className="mx-auto max-w-[1480px] px-4 sm:px-6 -mt-16 relative">
         <div className="flex items-end gap-5">
-          <Avatar addr={address} size={120} className="ring-4! ring-bg! shadow-2xl" />
+          <ProfilePicture address={address} url={profile.avatarUrl} size={120} className="ring-4! ring-bg! shadow-2xl" />
           <div className="pb-2 min-w-0">
             <h1 className="display text-3xl sm:text-4xl font-bold truncate">{name}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px] text-muted">

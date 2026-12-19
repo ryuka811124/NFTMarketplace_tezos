@@ -1,0 +1,66 @@
+// A job queue in the database: work that must survive a restart and be tried
+// again when another service fails. Several workers can share it.
+
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { rowsOf, type Db } from "./db/client";
+import { jobs } from "./db/schema";
+
+export type JobKind = "email" | "telegram" | "push" | "webhook";
+export type Handlers = Partial<Record<JobKind, (payload: never) => Promise<void>>>;
+
+/** Thrown by a handler when trying again is useless. */
+export class GiveUp extends Error {}
+
+const MAX_ATTEMPTS = 8;
+/** 30 s, 1 min, 2 min and so on: about an hour in all. */
+const backoff = (attempt: number) => 30_000 * 2 ** (attempt - 1);
+
+/** With a key, the same job is not queued twice. */
+export async function enqueue(db: Db, list: { kind: JobKind; payload: object; key?: string; runAt?: Date }[]) {
+  if (list.length) await db.insert(jobs).values(list).onConflictDoNothing();
+}
+
+/** Run jobs that are due. Returns how many were taken. */
+export async function runJobs(db: Db, handlers: Handlers, limit = 20, now = new Date()): Promise<number> {
+  const kinds = Object.keys(handlers);
+  if (!kinds.length) return 0;
+  // The lock ends by itself, so a job is not lost with a worker that dies.
+  const taken = rowsOf<{ id: string; kind: JobKind; payload: never; attempts: number }>(
+    await db.execute(sql`
+      UPDATE jobs SET attempts = attempts + 1, locked_until = ${new Date(now.getTime() + 5 * 60_000).toISOString()}::timestamptz
+      WHERE id IN (
+        SELECT id FROM jobs
+        WHERE failed_at IS NULL AND run_at <= ${now.toISOString()}::timestamptz
+          AND (locked_until IS NULL OR locked_until < ${now.toISOString()}::timestamptz)
+          AND kind IN (${sql.join(kinds.map((k) => sql`${k}`), sql`, `)})
+        ORDER BY run_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+      RETURNING id, kind, payload, attempts`),
+  );
+  await Promise.all(
+    taken.map(async (job) => {
+      const id = Number(job.id);
+      try {
+        await handlers[job.kind]!(job.payload);
+        await db.delete(jobs).where(eq(jobs.id, id));
+      } catch (err) {
+        const lastError = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+        const over = err instanceof GiveUp || job.attempts >= MAX_ATTEMPTS;
+        await db
+          .update(jobs)
+          .set({ lastError, lockedUntil: null, ...(over ? { failedAt: now } : { runAt: new Date(now.getTime() + backoff(job.attempts)) }) })
+          .where(eq(jobs.id, id));
+      }
+    }),
+  );
+  return taken.length;
+}
+
+export async function queueStats(db: Db) {
+  const [row] = await db
+    .select({ waiting: sql<number>`count(*) filter (where ${jobs.failedAt} is null)::int`, failed: sql<number>`count(*) filter (where ${jobs.failedAt} is not null)::int` })
+    .from(jobs);
+  return row;
+}
+
+/** Forget failed jobs after two weeks. */
+export const dropOldJobs = (db: Db) => db.delete(jobs).where(and(sql`${jobs.failedAt} < now() - interval '14 days'`, sql`not ${isNull(jobs.failedAt)}`));

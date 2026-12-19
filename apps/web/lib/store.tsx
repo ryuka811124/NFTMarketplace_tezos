@@ -75,6 +75,7 @@ interface Ctx extends Persisted {
   toggleLike(key: string): void;
   placeOffer(o: Omit<MyOffer, "agoMin">): void;
   addMinted(m: { name: string; seed: number; kind: string }): void;
+  requireSignIn: (fn: () => void) => void;
   /** Read the wallet's balance again, after an operation. */
   refreshBalance(): void;
   toast(t: Omit<Toast, "id">): void;
@@ -219,6 +220,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [toast, signIn]
   );
 
+  /** Like requireWallet, for what belongs to an account: signs in as well. */
+  const requireSignIn = useCallback(
+    (fn: () => void) =>
+      void requireWallet(async () => {
+        if (latest.current.wallet?.signedIn || (await signIn())) fn();
+      }),
+    [requireWallet, signIn],
+  );
+
   const refreshBalance = useCallback(() => {
     const address = latest.current.wallet?.address;
     if (!address) return;
@@ -303,6 +313,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addMinted: (m) => setS((x) => ({ ...x, minted: [m, ...x.minted] })),
       toast,
       refreshBalance,
+      requireSignIn,
       dismiss,
       requireWallet,
       view: (item) => {
@@ -311,7 +322,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ...item, owner: s.wallet?.address ?? item.owner, price: s.listings[item.key] ?? null };
       },
     }),
-    [s, hydrated, toasts, walletOpen, cartOpen, kycOpen, checkout, connect, signIn, toast, refreshBalance, dismiss, requireWallet]
+    [s, hydrated, toasts, walletOpen, cartOpen, kycOpen, checkout, connect, signIn, toast, refreshBalance, dismiss, requireWallet, requireSignIn]
   );
 
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;

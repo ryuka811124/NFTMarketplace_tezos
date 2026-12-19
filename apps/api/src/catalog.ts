@@ -366,7 +366,7 @@ export async function collectionHistory(db: Db, slug: string, days: number) {
 
 export async function listActivity(
   db: Db,
-  f: { slug?: string; kinds?: Activity["kind"][]; address?: string; contract?: string; tokenId?: number; limit?: number; before?: number } = {},
+  f: { slug?: string; kinds?: Activity["kind"][]; address?: string; contract?: string; tokenId?: number; limit?: number; before?: number; after?: number } = {},
 ): Promise<{ activity: Activity[]; nextBefore: number | null }> {
   const where: SQL[] = [];
   if (f.slug) where.push(sql`c.slug = ${f.slug}`);
@@ -375,6 +375,7 @@ export async function listActivity(
   if (f.contract) where.push(sql`a.contract = ${f.contract}`);
   if (f.tokenId != null) where.push(sql`a.token_id = ${f.tokenId}`);
   if (f.before) where.push(sql`a.id < ${f.before}`);
+  if (f.after != null) where.push(sql`a.id > ${f.after}`);
   const limit = Math.min(Math.max(f.limit ?? 30, 1), 100);
   type R = { id: string; kind: Activity["kind"]; slug: string; tokenId: string; priceMutez: string | null; fromAddr: string; toAddr: string; ts: string; amount: number; name: string | null; media: string | null; seed: string | null; hint: string | null };
   const rows = rowsOf<R>(

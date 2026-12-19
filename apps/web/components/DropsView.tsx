@@ -6,6 +6,7 @@ import Artwork from "@/components/Artwork";
 import { CatBadge, Countdown, Empty, Tez, Usd } from "@/components/ui";
 import { fmtNum, type Drop } from "@/lib/data";
 import { useApi } from "@/lib/use-api";
+import { api, type Alert } from "@/lib/api";
 import { mintDrop } from "@/lib/calls";
 import { useStore } from "@/lib/store";
 import { useTx } from "@/lib/use-tx";
@@ -136,7 +137,21 @@ function FeaturedDrop({ d, compact = false }: { d: Drop; compact?: boolean }) {
 
 function UpcomingCard({ d }: { d: Drop }) {
   const store = useStore();
-  const [notify, setNotify] = useState(false);
+  const list = useApi<{ alerts: Alert[] }>(store.wallet?.signedIn ? "/v1/me/alerts" : null);
+  const set = list.data?.alerts.find((a) => a.kind === "drop" && a.slug === d.slug && a.active);
+  const notify = !!set;
+  const toggle = async () => {
+    try {
+      if (set) await api.alertRemove(set.id);
+      else {
+        await api.alertAdd({ kind: "drop", slug: d.slug });
+        store.toast({ title: "Reminder set", body: `You will hear 15 minutes before ${d.name} starts.`, tone: "ok" });
+      }
+      list.refresh();
+    } catch (err) {
+      store.toast({ title: "Reminder not changed", body: err instanceof Error ? err.message : undefined, tone: "warn" });
+    }
+  };
   return (
     <div className="group panel overflow-hidden">
       <div className="relative aspect-[5/4] overflow-hidden">
@@ -161,10 +176,7 @@ function UpcomingCard({ d }: { d: Drop }) {
           </div>
           <button
             className={`btn h-9 ${notify ? "btn-soft" : "btn-ghost"}`}
-            onClick={() => {
-              setNotify(!notify);
-              if (!notify) store.toast({ title: "Reminder set", body: `We'll notify you when ${d.name} goes live.`, tone: "ok" });
-            }}
+            onClick={() => store.requireSignIn(toggle)}
           >
             {notify ? <BellRing className="w-4 h-4 text-brand" /> : <Bell className="w-4 h-4" />}
             {notify ? "Reminder on" : "Remind me"}

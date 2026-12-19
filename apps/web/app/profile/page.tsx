@@ -5,9 +5,10 @@ import { useState } from "react";
 import { Copy, ShieldCheck, Wallet } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import { CollectionCard, ItemCard } from "@/components/Cards";
-import { Avatar, CardSkeletons, Empty, Stat, Tez, Usd } from "@/components/ui";
+import { CardSkeletons, Empty, Stat, Tez, Usd } from "@/components/ui";
 import OfferList from "@/components/OfferList";
-import type { AccountOffer, Page } from "@/lib/api";
+import { ProfilePicture } from "@/components/ProfilePicture";
+import type { AccountOffer, Page, Profile } from "@/lib/api";
 import { useCatalog, useItems } from "@/lib/catalog";
 import { fmtUsd, shortAddr, type ArtStyle } from "@/lib/data";
 import { useStore } from "@/lib/store";
@@ -22,6 +23,7 @@ export default function ProfilePage() {
   const { collections, bySlug } = useCatalog();
   const [tab, setTab] = useState<Tab>("collected");
   const held = useApi<Page>(s.wallet ? `/v1/accounts/${s.wallet.address}/items?limit=200&sort=id` : null, { every: 30_000 });
+  const me = useApi<{ profile: Profile }>(s.wallet ? `/v1/profiles/${s.wallet.address}` : null).data?.profile;
   // Items bought in demo mode live only in this browser.
   const demo = useItems(s.owned);
   const liked = useItems(s.liked);
@@ -64,9 +66,9 @@ export default function ProfilePage() {
       <div className="mx-auto max-w-[1480px] px-4 sm:px-6 -mt-16 relative">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="flex items-end gap-5">
-            <Avatar addr={s.wallet.address} size={120} className="ring-4! ring-bg! shadow-2xl" />
+            <ProfilePicture address={s.wallet.address} url={me?.avatarUrl} size={120} className="ring-4! ring-bg! shadow-2xl" />
             <div className="pb-2 min-w-0">
-              <h1 className="display text-3xl sm:text-4xl font-bold num">{shortAddr(s.wallet.address)}</h1>
+              <h1 className={`display text-3xl sm:text-4xl font-bold ${me?.displayName ? "" : "num"}`}>{me?.displayName ?? shortAddr(s.wallet.address)}</h1>
               <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px] text-muted">
                 <button
                   className="inline-flex items-center gap-1 hover:text-fg num"
@@ -83,6 +85,7 @@ export default function ProfilePage() {
                     Sign in
                   </button>
                 )}
+                <Link href="/settings" className="text-brand">Edit profile</Link>
                 {s.verified ? (
                   <span className="inline-flex items-center gap-1 text-mint"><ShieldCheck className="w-3.5 h-3.5" /> Verified investor</span>
                 ) : (

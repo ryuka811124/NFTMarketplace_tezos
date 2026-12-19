@@ -5,6 +5,10 @@ import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { collections } from "./db/schema";
 import { indexOnce, refreshStats } from "./indexer/indexer";
+import { dropOldJobs, runJobs } from "./jobs";
+import { jobHandlers, pollTelegram } from "./notify/channels";
+import { checkAlerts, processFeed } from "./notify/feed";
+import { openSecrets } from "./secret";
 import { openBlobs } from "./media/blobs";
 import { mediaLibrary } from "./media/library";
 import { openPinner } from "./media/pin";
@@ -70,8 +74,14 @@ export async function ensureStudios(db: Db, config: Config) {
 /** Everything that runs on a schedule. Returns a function that stops it. */
 export function startWorkers(db: Db, config: Config, log: Log) {
   const library = mediaLibrary(db, openBlobs(config), openPinner(config), config);
+  const handlers = jobHandlers(db, config, openSecrets(config));
   const stops = [
     startIndexer(db, config, log),
+    loop("feed", 3_000, () => processFeed(db), log),
+    loop("alerts", 30_000, () => checkAlerts(db), log),
+    loop("jobs", 2_000, () => runJobs(db, handlers), log),
+    loop("old jobs", 3_600_000, () => dropOldJobs(db), log),
+    ...(config.TELEGRAM_BOT_TOKEN ? [loop("telegram", 1_000, () => pollTelegram(db, config), log)] : []),
     loop("media", 10 * 60_000, () => library.maintain(), log),
   ];
   return async () => void (await Promise.all(stops.map((stop) => stop())));

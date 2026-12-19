@@ -2,6 +2,7 @@
 // activity) are written only by the indexer; the API reads them. Amounts are
 // stored in mutez (1 tez = 1,000,000 mutez), the unit contracts use.
 
+import type { JobKind } from "../jobs";
 import type { Pin } from "../media/pin";
 import { sql } from "drizzle-orm";
 import {
@@ -17,6 +18,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { ArtStyle, Category, EstateInfo, GameInfo } from "@terrastra/shared";
 
@@ -357,3 +359,142 @@ export const indexerState = pgTable("indexer_state", {
   level: integer("level").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/* ---------------------------------------------------- Jobs and messages */
+
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kind: text("kind").$type<JobKind>().notNull(),
+    payload: jsonb("payload").$type<object>().notNull(),
+    key: text("key").unique(),
+    runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+    attempts: integer("attempts").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    lastError: text("last_error"),
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("jobs_due_idx").on(t.runAt)],
+);
+
+export const TOPICS = ["offers", "sales", "alerts", "drops", "rent", "likes", "account"] as const;
+export type Topic = (typeof TOPICS)[number];
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    address: text("address").notNull(),
+    topic: text("topic").$type<Topic>().notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    /** A path on the site. */
+    href: text("href").notNull(),
+    /** What it is about, so that nobody is told the same thing twice. */
+    key: text("key").notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("notifications_once_idx").on(t.address, t.key), index("notifications_address_idx").on(t.address, t.id)],
+);
+
+/** Where else to send notifications. Private: never part of a public answer. */
+export const contacts = pgTable("contacts", {
+  address: text("address").primaryKey(),
+  /** Set only once the link sent to it was opened. */
+  email: text("email"),
+  telegramChat: text("telegram_chat"),
+  /** Topics that stay on the site only. */
+  muted: jsonb("muted").$type<Topic[]>().notNull().default(sql`'[]'::jsonb`),
+});
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    endpoint: text("endpoint").primaryKey(),
+    address: text("address").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("push_address_idx").on(t.address)],
+);
+
+/** One-time codes that join an email address or a Telegram chat to a wallet. */
+export const linkCodes = pgTable("link_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  address: text("address").notNull(),
+  kind: text("kind").$type<"email" | "telegram">().notNull(),
+  target: text("target"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    address: text("address").notNull(),
+    kind: text("kind").$type<"floor_below" | "floor_above" | "price_below" | "drop">().notNull(),
+    /** A collection, or a drop for "drop". */
+    slug: text("slug").notNull(),
+    /** For "price_below": one item. */
+    tokenId: tokenId("token_id"),
+    priceMutez: mutez("price_mutez"),
+    /** An alert speaks once, then waits to be switched on again. */
+    active: boolean("active").notNull().default(true),
+    firedAt: timestamp("fired_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("alerts_address_idx").on(t.address), index("alerts_active_idx").on(t.active, t.kind)],
+);
+
+/* -------------------------------------------------------------- Partners */
+
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    address: text("address").notNull(),
+    name: text("name").notNull(),
+    /** The key itself is shown once and never stored. */
+    keyHash: text("key_hash").notNull().unique(),
+    /** Its first characters, to tell keys apart. */
+    prefix: text("prefix").notNull(),
+    dailyQuota: integer("daily_quota").notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("api_keys_address_idx").on(t.address)],
+);
+
+export const apiUsage = pgTable(
+  "api_usage",
+  {
+    keyId: bigint("key_id", { mode: "number" }).notNull().references(() => apiKeys.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    requests: integer("requests").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.keyId, t.day] })],
+);
+
+export const webhooks = pgTable(
+  "webhooks",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    address: text("address").notNull(),
+    url: text("url").notNull(),
+    /** Sealed with APP_SECRET (src/secret.ts). */
+    secret: text("secret").notNull(),
+    events: jsonb("events").$type<string[]>().notNull(),
+    /** Only this collection, or all of them. */
+    slug: text("slug"),
+    active: boolean("active").notNull().default(true),
+    /** Failures in a row. At 20 the webhook is switched off. */
+    failures: integer("failures").notNull().default(0),
+    lastStatus: text("last_status"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("webhooks_address_idx").on(t.address)],
+);

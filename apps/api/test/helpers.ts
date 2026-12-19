@@ -10,6 +10,8 @@ import { loadConfig } from "../src/config";
 import { openDatabase } from "../src/db/client";
 import { seedDemo } from "../src/db/seed";
 import { diskBlobs } from "../src/media/blobs";
+import type { Mail } from "../src/notify/channels";
+import { openSecrets } from "../src/secret";
 import { openPinner, type Pinner } from "../src/media/pin";
 
 /** A fresh API on an in-memory database, seeded with the demo catalogue. */
@@ -20,12 +22,16 @@ export async function testApp({ seed = true, pinner, env = {} }: { seed?: boolea
   await database.migrate();
   if (seed) await seedDemo(database.db);
   const blobs = diskBlobs(dir);
-  const app = await buildApp({ config, database, blobs, pinner: pinner ?? openPinner(config) });
+  const secrets = openSecrets(config);
+  const sentMail: Mail[] = [];
+  const app = await buildApp({ config, database, blobs, pinner: pinner ?? openPinner(config), secrets, mail: async (m) => void sentMail.push(m) });
   return {
     app,
     database,
     blobs,
     config,
+    secrets,
+    sentMail,
     async close() {
       await app.close();
       await database.close();

@@ -4,6 +4,7 @@
 //
 //   npm run test:e2e -w @terrastra/web            build, then test
 //   npm run test:e2e -w @terrastra/web -- --no-build   reuse the last build
+//   --only=<text>      tests with this in their name;  --shots=<folder>   keep a picture of each
 //
 // Needs the compiled contracts (python contracts/build.py all) and Chrome
 // (CHROME_PATH, or /usr/bin/google-chrome).
@@ -67,7 +68,10 @@ async function main() {
       AUTH_DOMAIN: `localhost:${PORT.web}`,
       MEDIA_DIR: join(work, "media"),
       IPFS_API_URL: `http://localhost:${PORT.rpc}`,
-      EMBED_WORKERS: "false",
+      // The workers run, so notifications are real; the indexer has no chain to read.
+      EMBED_WORKERS: "true",
+      TZKT_URL: `http://localhost:${PORT.rpc}/tzkt`,
+      INDEXER_POLL_MS: "3600000",
       RATES_ENABLED: "false",
       TEZOS_NETWORK: "shadownet",
       INDEXER_MARKETPLACE: CONTRACTS.market,
@@ -83,6 +87,7 @@ async function main() {
 
     browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", headless: true });
     const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
+    const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
     for (const [name, test] of Object.entries(tests)) {
       if (only && !name.includes(only)) continue;
       const context = await browser.newContext({ viewport: { width: 1360, height: 900 } });
@@ -93,6 +98,7 @@ async function main() {
       try {
         await test({ page, base, api, wallet, ipfs: node.files });
         if (errors.length) throw new Error(`page errors: ${errors.join("; ").slice(0, 500)}`);
+        if (shots) await page.screenshot({ path: join(shots, `${name.replace(/\W+/g, "-")}.png`), fullPage: true });
         console.log(`ok   ${name}`);
       } catch (err) {
         failed++;
