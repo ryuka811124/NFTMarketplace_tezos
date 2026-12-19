@@ -52,7 +52,7 @@ async function up(url: string) {
 async function main() {
   const work = mkdtempSync(join(tmpdir(), "terrastra-e2e-"));
   let failed = 0;
-  const stopRpc = startRpc(PORT.rpc);
+  const node = startRpc(PORT.rpc);
   let browser;
   try {
     const wallet = await new InMemorySigner(TEST_KEY).publicKeyHash();
@@ -65,6 +65,8 @@ async function main() {
       PGLITE_DIR: join(work, "db"),
       CORS_ORIGINS: base,
       AUTH_DOMAIN: `localhost:${PORT.web}`,
+      MEDIA_DIR: join(work, "media"),
+      IPFS_API_URL: `http://localhost:${PORT.rpc}`,
       EMBED_WORKERS: "false",
       RATES_ENABLED: "false",
       TEZOS_NETWORK: "shadownet",
@@ -89,7 +91,7 @@ async function main() {
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       try {
-        await test({ page, base, api, wallet });
+        await test({ page, base, api, wallet, ipfs: node.files });
         if (errors.length) throw new Error(`page errors: ${errors.join("; ").slice(0, 500)}`);
         console.log(`ok   ${name}`);
       } catch (err) {
@@ -102,7 +104,7 @@ async function main() {
     }
   } finally {
     await browser?.close();
-    stopRpc();
+    node.stop();
     for (const c of children) if (c.pid) try { process.kill(-c.pid); } catch { /* already gone */ }
     await new Promise((r) => setTimeout(r, 1000));
     rmSync(work, { recursive: true, force: true });

@@ -34,11 +34,12 @@ function traitsOf(list: string[] | undefined) {
   return out;
 }
 
-async function pageOfItems(db: Db, q: z.infer<typeof itemQuery>, extra: { slugs?: string[]; owner?: string } = {}) {
+async function pageOfItems(db: Db, q: z.infer<typeof itemQuery>, extra: { slugs?: string[]; owner?: string; creator?: string } = {}) {
   const { items, total } = await listItems(db, {
     keys: q.keys,
     slugs: extra.slugs ?? q.collections,
     owner: extra.owner,
+    creator: extra.creator,
     category: q.category,
     listed: q.status === "listed",
     sort: q.sort,
@@ -125,8 +126,9 @@ export function catalogRoutes(app: FastifyInstance, db: Db) {
   });
 
   app.get("/v1/accounts/:address/items", async (req) => {
-    const owner = address.parse((req.params as { address: string }).address);
-    return pageOfItems(db, itemQuery.parse(req.query), { owner });
+    const who = address.parse((req.params as { address: string }).address);
+    const { by } = z.object({ by: z.enum(["owner", "creator"]).default("owner") }).parse(req.query);
+    return pageOfItems(db, itemQuery.parse(req.query), { [by]: who });
   });
 
   app.get("/v1/accounts/:address/offers", async (req) => {

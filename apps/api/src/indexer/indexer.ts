@@ -42,6 +42,7 @@ async function paged<T extends { id: number }>(fetchPage: (afterId?: number) => 
 /** TZIP-21 metadata to the token row. Traits get their rarity in refreshRarity. */
 export function tokenFromMetadata(t: TzktToken) {
   const m = t.metadata ?? {};
+  const mime = m.mimeType ?? (Array.isArray(m.formats) ? m.formats.find((f) => f?.uri === m.artifactUri)?.mimeType : undefined);
   const traits: TokenTrait[] = (m.attributes ?? [])
     .filter((a) => a && typeof a.name === "string")
     .map((a) => ({ type: a.name, value: String(a.value), rarity: 0 }));
@@ -52,7 +53,7 @@ export function tokenFromMetadata(t: TzktToken) {
     media: String(m.displayUri ?? m.artifactUri ?? m.thumbnailUri ?? ""),
     description: typeof m.description === "string" ? m.description.slice(0, 5_000) : null,
     artifactUri: typeof m.artifactUri === "string" ? m.artifactUri.slice(0, 500) : null,
-    mime: typeof m.mimeType === "string" ? m.mimeType.slice(0, 100) : null,
+    mime: typeof mime === "string" ? mime.slice(0, 100) : null,
     traits,
   };
 }

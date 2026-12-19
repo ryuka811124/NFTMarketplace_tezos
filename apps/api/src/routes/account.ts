@@ -48,6 +48,11 @@ const publicProfile = (address: string, p?: typeof profiles.$inferSelect) => ({
   links: p?.links ?? {},
 });
 
+/** For routes that need a signed-in wallet. */
+export const requireAccount = async (req: FastifyRequest, reply: FastifyReply) => {
+  if (!req.account) return reply.code(401).send({ error: "sign in first" });
+};
+
 export function accountRoutes(app: FastifyInstance, db: Db, config: Config) {
   const cookieOptions = {
     path: "/",
@@ -67,9 +72,6 @@ export function accountRoutes(app: FastifyInstance, db: Db, config: Config) {
     req.account = s?.address ?? null;
   });
 
-  const requireAccount = async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!req.account) return reply.code(401).send({ error: "sign in first" });
-  };
   const authLimit = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } };
 
   /* ------------------------------------------------------------- Sign-in */

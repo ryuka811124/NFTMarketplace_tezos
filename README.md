@@ -35,7 +35,7 @@ next start fills a new one.
 | Folder | What it holds |
 |---|---|
 | `apps/web` | The Next.js front end, with wallet connection through Beacon and sign-in to the API. |
-| `apps/api` | The Fastify API on PostgreSQL (Drizzle ORM): catalogue, search, activity, wallet sign-in, profiles, watchlists and likes, plus the TzKT indexer. |
+| `apps/api` | The Fastify API on PostgreSQL (Drizzle ORM): catalogue, search, activity, wallet sign-in, profiles, watchlists, likes, uploads with IPFS pinning and an image proxy, plus the TzKT indexer. |
 | `packages/shared` | Types, formatting helpers and the sign-in message encoding, shared by the web app and the API. |
 | `contracts` | The SmartPy contracts (marketplace, collections, drops, verification registry, property units, rent, multisig), their scenarios and the build for origination. |
 
@@ -53,7 +53,7 @@ Terrastra is a marketplace on Tezos for three kinds of on-chain assets:
 
 The front end is nearly complete. It covers browsing and search, collections and item pages, the cart and checkout, offers, drops, minting and property tokenization forms, the profile and portfolio pages, and live token prices with charts.
 
-Wallets now connect through Beacon, and signing in with the wallet ties profiles, watchlists and likes to the address. The API, the chain indexer and the contracts are built and tested, and every page reads its data from the API. Buying, listing, offers, transfers and drop mints are sent to the wallet for items in an on-chain collection, once the contracts are deployed and their addresses are in `apps/api/.env`. The contracts are not yet deployed or audited, so the demo catalogue is what the site shows today. Token prices are live.
+Wallets now connect through Beacon, and signing in with the wallet ties profiles, watchlists and likes to the address. The API, the chain indexer and the contracts are built and tested, and every page reads its data from the API. Buying, listing, offers, transfers and drop mints are sent to the wallet for items in an on-chain collection, and the Create page mints art and game items with their media on IPFS, once the contracts are deployed and their addresses and an IPFS provider are in `apps/api/.env`. The contracts are not yet deployed or audited, so the demo catalogue is what the site shows today. Token prices are live.
 
 ## Terrastra and the Terraloom ecosystem
 

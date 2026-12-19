@@ -98,6 +98,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const pending = useRef<(() => void) | null>(null);
   const tid = useRef(1);
 
+  // The wallet of the last visit, until it answers. It stays saved meanwhile, so
+  // leaving the page at that moment does not disconnect it.
+  const restoring = useRef<Wallet | null>(null);
   useEffect(() => {
     let saved: Persisted = EMPTY;
     try {
@@ -109,25 +112,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setHydrated(true);
     if (!saved.wallet) return;
     const remembered = saved.wallet;
+    restoring.current = remembered;
     restoreWallet().then(async (account) => {
-      if (!account || account.address !== remembered.address) return;
-      let signedIn = false;
-      let me: Awaited<ReturnType<typeof api.me>> | null = null;
-      me = await api.me().catch(() => null);
-      signedIn = me?.profile.address === account.address;
-      const balance = await getBalance(account.address).catch(() => remembered.balance);
+      if (!account || account.address !== remembered.address) {
+        restoring.current = null;
+        setS((x) => ({ ...x })); // saves that there is no wallet
+        if (pending.current) setWalletOpen(true);
+        return;
+      }
+      const me = await api.me().catch(() => null);
+      const signedIn = me?.profile.address === account.address;
+      // The user may have connected another wallet in the meantime.
+      if (!restoring.current) return;
+      restoring.current = null;
       setS((x) => ({
         ...x,
-        wallet: { ...remembered, publicKey: account.publicKey, balance, signedIn },
+        wallet: { ...remembered, publicKey: account.publicKey, signedIn },
         ...(me && signedIn ? { watch: me.watchlist, liked: me.likes } : {}),
       }));
+      getBalance(account.address)
+        .then((balance) => setS((x) => (x.wallet?.address === account.address ? { ...x, wallet: { ...x.wallet, balance } } : x)))
+        .catch(() => {});
+      const fn = pending.current;
+      pending.current = null;
+      if (fn) setTimeout(fn, 50);
     });
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(s));
+      localStorage.setItem(LS_KEY, JSON.stringify({ ...s, wallet: s.wallet ?? restoring.current }));
     } catch {}
   }, [s, hydrated]);
 
@@ -145,7 +160,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return true;
       }
       pending.current = fn ?? null;
-      setWalletOpen(true);
+      // A wallet from the last visit is about to answer: go on when it does.
+      if (!restoring.current) setWalletOpen(true);
+      else setTimeout(() => restoring.current && pending.current && setWalletOpen(true), 5_000);
       return false;
     },
     [s.wallet]
@@ -186,6 +203,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const connect = useCallback(
     async (account: ConnectedAccount) => {
       const wallet: Wallet = { address: account.address, publicKey: account.publicKey, provider: account.walletName, balance: 0, signedIn: false };
+      restoring.current = null;
       latest.current = { ...latest.current, wallet };
       setS((x) => ({ ...x, wallet }));
       setWalletOpen(false);

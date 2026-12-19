@@ -7,6 +7,8 @@ export interface Run {
   base: string;
   api: string;
   wallet: string;
+  /** What was put on the stand-in IPFS node, by CID. */
+  ipfs: Map<string, Buffer>;
 }
 
 interface Sent {
@@ -131,6 +133,47 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     assert.deepEqual(steps((await sent(r.page))[0]), [`mint@${CONTRACTS.drops}:1500000`]);
   },
 
+  "create a generated artwork and an uploaded game item": async (r) => {
+    const review = async (name: string) => {
+      await r.page.getByRole("button", { name: "Continue" }).click();
+      await r.page.getByLabel("Name", { exact: true }).fill(name);
+      await r.page.getByPlaceholder("Type (e.g. Material)").fill("Material");
+      await r.page.getByPlaceholder("Value (e.g. Jade)").fill("Jade");
+      await r.page.getByRole("spinbutton").first().fill("3");
+      await r.page.getByRole("button", { name: "Continue" }).click();
+      const mint = r.page.getByRole("button", { name: "Mint", exact: true });
+      assert.equal(await mint.isDisabled(), true, "the rights must be confirmed first");
+      await r.page.getByRole("checkbox").check();
+      await mint.click();
+    };
+    const minted = async () => {
+      await confirmed(r.page);
+      await r.page.getByText(`is on Tezos`).waitFor();
+      const op = (await sent(r.page)).at(-1)![0];
+      const hex = JSON.stringify(op.parameter.value).match(/"bytes":"([0-9a-f]+)"/)![1];
+      const uri = Buffer.from(hex, "hex").toString();
+      return { op, uri, metadata: JSON.parse(r.ipfs.get(uri.slice("ipfs://".length))!.toString()) };
+    };
+    await connect(r, "/create");
+    await r.page.getByRole("button", { name: "Continue" }).click();
+    await review("Strata test");
+    const art = await minted();
+    assert.deepEqual(steps([art.op]), [`create@${CONTRACTS.studio}:0`]);
+    assert.equal(art.metadata.name, "Strata test");
+    assert.deepEqual(art.metadata.royalties.shares, { [r.wallet]: 750 });
+    assert.match(r.ipfs.get(art.metadata.artifactUri.slice(7))!.toString(), /^<svg/);
+    for (const f of art.metadata.formats) assert.ok(r.ipfs.has(f.uri.slice(7)), f.uri);
+
+    await r.page.goto(`${r.base}/create?type=game`);
+    await r.page.getByRole("button", { name: "Continue" }).click();
+    await r.page.locator("input[type=file]").setInputFiles({ name: "die.png", mimeType: "image/png", buffer: await r.page.screenshot({ clip: { x: 0, y: 0, width: 500, height: 500 } }) });
+    await review("Test die");
+    const item = await minted();
+    assert.deepEqual(steps([item.op]), [`create@${CONTRACTS.game}:0`]);
+    assert.equal(item.metadata.mimeType, "image/png");
+    assert.deepEqual(item.metadata.attributes, [{ name: "Material", value: "Jade" }, { name: "Usable in", value: "Backgammon" }]);
+  },
+
   "demo items never reach the wallet": async (r) => {
     await connect(r, "/item/azure-cove/100");
     await r.page.getByRole("button", { name: "Make offer" }).first().click();
@@ -142,10 +185,14 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
   "sign in with the wallet": async (r) => {
     await connect(r, "/profile");
     const me = () => r.page.evaluate((api) => fetch(`${api}/v1/me`, { credentials: "include" }).then((x) => x.status), r.api);
-    if ((await me()) !== 200) {
-      await r.page.getByRole("button", { name: /sign in/i }).first().click();
-      await r.page.getByText("Signed in").first().waitFor();
-    }
+    // A session that is gone can be opened again from the profile.
+    await r.page.context().clearCookies();
+    assert.equal(await me(), 401);
+    // Reloading twice in a row must not lose the wallet.
+    await r.page.reload({ waitUntil: "commit" });
+    await r.page.reload();
+    await r.page.getByRole("button", { name: "Sign in" }).click();
+    await r.page.getByText("Signed in").first().waitFor();
     assert.equal(await me(), 200);
   },
 };

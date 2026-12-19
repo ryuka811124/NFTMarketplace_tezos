@@ -220,6 +220,7 @@ export interface ItemFilter {
   slugs?: string[];
   category?: Collection["category"];
   owner?: string;
+  creator?: string;
   listed?: boolean;
   minPrice?: number;
   maxPrice?: number;
@@ -245,6 +246,9 @@ export async function listItems(db: Db, f: ItemFilter = {}): Promise<{ items: It
   if (f.keys) where.push(f.keys.length ? sql`slug || ':' || "tokenId" IN (${sql.join(f.keys.map((k) => sql`${k}`), sql`, `)})` : sql`false`);
   if (f.slugs?.length) where.push(sql`slug IN (${sql.join(f.slugs.map((s) => sql`${s}`), sql`, `)})`);
   if (f.category) where.push(sql`category = ${f.category}`);
+  if (f.creator) {
+    where.push(sql`EXISTS (SELECT 1 FROM tokens c WHERE c.contract = item_view.contract AND c.token_id = item_view."tokenId" AND c.creator = ${f.creator})`);
+  }
   if (f.owner) {
     where.push(sql`EXISTS (SELECT 1 FROM holdings h WHERE h.contract = item_view.contract
       AND h.token_id = item_view."tokenId" AND h.owner = ${f.owner} AND h.amount > 0)`);

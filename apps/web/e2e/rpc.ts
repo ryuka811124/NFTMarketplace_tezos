@@ -1,10 +1,12 @@
 // A stand-in Tezos node for the end-to-end tests. It serves the compiled
 // contracts at the test addresses, and puts each operation in the next block.
+// It also stands in for an IPFS node.
 
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { b58Encode, PrefixV2 } from "@taquito/utils";
+import { cidOf } from "../../api/src/media/cid";
 import { CONTRACTS } from "./fixture";
 
 const BUILD = join(__dirname, "../../../contracts/build");
@@ -75,11 +77,20 @@ export function startRpc(port: number) {
     return undefined;
   };
 
-  const server = createServer((req, res) => {
+  const files = new Map<string, Buffer>();
+  const server = createServer(async (req, res) => {
     res.setHeader("access-control-allow-origin", "*");
     res.setHeader("access-control-allow-headers", "*");
     res.setHeader("content-type", "application/json");
     if (req.method === "OPTIONS") return void res.end();
+    if (req.url!.startsWith("/api/v0/add")) {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const form = await new Response(Buffer.concat(chunks), { headers: { "content-type": req.headers["content-type"]! } }).formData();
+      const file = Buffer.from(await (form.get("file") as File).arrayBuffer());
+      files.set(cidOf(file), file);
+      return void res.end(JSON.stringify({ Hash: cidOf(file) }));
+    }
     const body = answer(req.method!, req.url!.split("?")[0]);
     if (body === undefined) {
       res.statusCode = 404;
@@ -88,5 +99,5 @@ export function startRpc(port: number) {
     res.end(JSON.stringify(body ?? { error: "not served by the test node" }));
   });
   server.listen(port, "127.0.0.1");
-  return () => server.close();
+  return { stop: () => server.close(), files };
 }

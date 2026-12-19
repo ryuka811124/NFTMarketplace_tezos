@@ -2,6 +2,7 @@
 // activity) are written only by the indexer; the API reads them. Amounts are
 // stored in mutez (1 tez = 1,000,000 mutez), the unit contracts use.
 
+import type { Pin } from "../media/pin";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -217,6 +218,28 @@ export const drops = pgTable("drops", {
   blurb: text("blurb").notNull().default(""),
   display: jsonb("display").$type<{ style: ArtStyle; palette: string[] }>().notNull(),
 });
+
+/** Files people uploaded, named by their IPFS CID. The bytes are in the blob store. */
+export const media = pgTable(
+  "media",
+  {
+    cid: text("cid").primaryKey(),
+    kind: text("kind").$type<"image" | "metadata">().notNull(),
+    mime: text("mime").notNull(),
+    bytes: integer("bytes").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    /** 64-bit perceptual hash in hex (see media/images.ts). */
+    phash: text("phash"),
+    uploader: text("uploader").notNull(),
+    /** "blocked" files are not served, and look-alikes are refused. */
+    status: text("status").$type<"ok" | "blocked">().notNull().default("ok"),
+    /** Where it is pinned. Empty until it is used in a token. */
+    pins: jsonb("pins").$type<Pin[]>().notNull().default(sql`'[]'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [index("media_uploader_idx").on(t.uploader)],
+);
 
 /** A copy of the on-chain registry of verified addresses, kept by the indexer. */
 export const allowlist = pgTable("allowlist", {

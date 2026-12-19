@@ -1,9 +1,12 @@
 import { z } from "zod";
 
+/** Unset and empty mean the same. */
+const optional = z.string().optional().transform((v) => v || undefined);
+
 const Env = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   HOST: z.string().default("127.0.0.1"),
-  DATABASE_URL: z.string().optional().transform((v) => v || undefined),
+  DATABASE_URL: optional,
   PGLITE_DIR: z.string().default(".data/pglite"),
   CORS_ORIGINS: z
     .string()
@@ -21,13 +24,13 @@ const Env = z.object({
   /** Send the session cookie over HTTPS only. Defaults to on in production. */
   COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   /** The Terrastra marketplace contract the indexer follows. */
-  INDEXER_MARKETPLACE: z.string().optional().transform((v) => v || undefined),
+  INDEXER_MARKETPLACE: optional,
   /** Shared collections where anyone creates tokens: one for art, one for game items. */
-  STUDIO_CONTRACT: z.string().optional().transform((v) => v || undefined),
-  GAME_STUDIO_CONTRACT: z.string().optional().transform((v) => v || undefined),
-  DROPS_CONTRACT: z.string().optional().transform((v) => v || undefined),
-  REGISTRY_CONTRACT: z.string().optional().transform((v) => v || undefined),
-  RENT_CONTRACT: z.string().optional().transform((v) => v || undefined),
+  STUDIO_CONTRACT: optional,
+  GAME_STUDIO_CONTRACT: optional,
+  DROPS_CONTRACT: optional,
+  REGISTRY_CONTRACT: optional,
+  RENT_CONTRACT: optional,
   /**
    * Run the indexer and the background jobs inside the API process. On by
    * default with the embedded database, which only one process can open.
@@ -37,6 +40,26 @@ const Env = z.object({
   MARKET_FEE_BPS: z.coerce.number().int().min(0).max(1000).default(150),
   /** Record XTZ/USD from Coinbase every minute. */
   RATES_ENABLED: z.string().default("true").transform((v) => v === "true"),
+  /** Where uploads and resized images are kept, unless an S3 bucket is set. */
+  MEDIA_DIR: z.string().default(".data/media"),
+  MEDIA_MAX_MB: z.coerce.number().positive().max(500).default(50),
+  S3_ENDPOINT: optional,
+  S3_BUCKET: optional,
+  S3_REGION: z.string().default("auto"),
+  S3_ACCESS_KEY_ID: optional,
+  S3_SECRET_ACCESS_KEY: optional,
+  /** IPFS pinning: Pinata, our own Kubo node, and a pinning service such as Filebase. */
+  PINATA_JWT: optional,
+  IPFS_API_URL: optional.transform((v) => v?.replace(/\/$/, "")),
+  PINNING_SERVICE_URL: z.string().default("https://api.filebase.io/v1/ipfs").transform((v) => v.replace(/\/$/, "")),
+  PINNING_SERVICE_TOKEN: optional,
+  /** Gateways that files not stored here are read from, in order. */
+  IPFS_GATEWAYS: z
+    .string()
+    .default("https://ipfs.io/ipfs,https://dweb.link/ipfs,https://gateway.pinata.cloud/ipfs")
+    .transform((v) => v.split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean)),
+  /** host:port of a ClamAV daemon that scans uploads. */
+  CLAMAV_ADDRESS: optional,
   INDEXER_START_LEVEL: z.coerce.number().int().positive().optional(),
   INDEXER_POLL_MS: z.coerce.number().int().min(1000).default(10_000),
 });

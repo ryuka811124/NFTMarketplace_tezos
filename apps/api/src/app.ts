@@ -9,14 +9,20 @@ import type { Database } from "./db/client";
 import { indexerState } from "./db/schema";
 import { accountRoutes } from "./routes/account";
 import { currentRate } from "./rates";
+import type { Blobs } from "./media/blobs";
+import { mediaLibrary } from "./media/library";
+import type { Pinner } from "./media/pin";
 import { catalogRoutes } from "./routes/catalog";
+import { mediaRoutes } from "./routes/media";
 
 export interface AppDeps {
   config: Config;
   database: Database;
+  blobs: Blobs;
+  pinner: Pinner;
 }
 
-export async function buildApp({ config, database }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, blobs, pinner }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.NODE_ENV === "test" ? false : { level: "info" },
     trustProxy: true,
@@ -49,6 +55,8 @@ export async function buildApp({ config, database }: AppDeps): Promise<FastifyIn
       registry: config.REGISTRY_CONTRACT ?? null,
       rent: config.RENT_CONTRACT ?? null,
     },
+    /** Uploads: the largest file taken, and whether tokens can be minted (IPFS is set up). */
+    media: { maxMb: config.MEDIA_MAX_MB, minting: pinner.ready },
     xtzUsd: await currentRate(database.db),
   }));
   /** The last indexed block: an operation included at or before it is in the data. */
@@ -58,5 +66,6 @@ export async function buildApp({ config, database }: AppDeps): Promise<FastifyIn
   });
   catalogRoutes(app, database.db);
   accountRoutes(app, database.db, config);
+  mediaRoutes(app, mediaLibrary(database.db, blobs, pinner, config), pinner, config);
   return app;
 }

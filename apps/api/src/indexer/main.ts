@@ -4,7 +4,7 @@
 
 import { loadConfig } from "../config";
 import { openDatabase } from "../db/client";
-import { ensureStudios, startIndexer } from "../workers";
+import { ensureStudios, startWorkers } from "../workers";
 
 const config = loadConfig();
 if (!config.DATABASE_URL) {
@@ -16,10 +16,10 @@ await database.migrate();
 await ensureStudios(database.db, config);
 const log = (msg: string) => console.log(`[indexer ${new Date().toISOString()}] ${msg}`);
 log(`following ${config.tzktUrl}${config.INDEXER_MARKETPLACE ? `, marketplace ${config.INDEXER_MARKETPLACE}` : ""}`);
-const stopIndexer = startIndexer(database.db, config, log);
+const stopWorkers = startWorkers(database.db, config, log);
 
 const stop = async () => {
-  await stopIndexer();
+  await stopWorkers();
   await database.close();
   process.exit(0);
 };

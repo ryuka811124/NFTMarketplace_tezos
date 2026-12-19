@@ -25,6 +25,7 @@ export default function ProfilePage() {
   // Items bought in demo mode live only in this browser.
   const demo = useItems(s.owned);
   const liked = useItems(s.liked);
+  const created = useApi<Page>(s.wallet ? `/v1/accounts/${s.wallet.address}/items?by=creator&limit=200&sort=id` : null, { every: 30_000 }).data?.items ?? [];
   const made = useApi<{ offers: AccountOffer[] }>(s.wallet ? `/v1/accounts/${s.wallet.address}/offers` : null, { every: 30_000 }).data?.offers ?? [];
   const received = useApi<{ offers: AccountOffer[] }>(s.wallet ? `/v1/accounts/${s.wallet.address}/offers?side=received` : null, { every: 30_000 }).data?.offers ?? [];
 
@@ -52,7 +53,7 @@ export default function ProfilePage() {
   }, 0);
   const grid = "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4";
 
-  const counts: Record<Tab, number> = { collected: owned.length, created: s.minted.length, offers: s.offers.length + made.length + received.length, favorites: s.liked.length, watchlist: s.watch.length };
+  const counts: Record<Tab, number> = { collected: owned.length, created: created.length + s.minted.length, offers: s.offers.length + made.length + received.length, favorites: s.liked.length, watchlist: s.watch.length };
 
   return (
     <div>
@@ -77,6 +78,11 @@ export default function ProfilePage() {
                   {s.wallet.address.slice(0, 14)}… <Copy className="w-3 h-3" />
                 </button>
                 <span>via {s.wallet.provider}</span>
+                {!s.wallet.signedIn && (
+                  <button className="text-brand" onClick={() => s.signIn()} title="Your watchlist, likes and profile then follow your wallet to any device">
+                    Sign in
+                  </button>
+                )}
                 {s.verified ? (
                   <span className="inline-flex items-center gap-1 text-mint"><ShieldCheck className="w-3.5 h-3.5" /> Verified investor</span>
                 ) : (
@@ -116,15 +122,16 @@ export default function ProfilePage() {
               </>
             ))}
           {tab === "created" &&
-            (s.minted.length === 0 ? (
+            (counts.created === 0 ? (
               <Empty title="You haven't created anything yet" action={<Link href="/create" className="btn btn-primary">Open Studio</Link>} />
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+              <div className={grid}>
+                {created.map((it) => <ItemCard key={it.key} item={it} />)}
                 {s.minted.map((m, i) => (
                   <div key={i} className="panel overflow-hidden">
                     <div className="aspect-square"><Artwork style={STYLE[m.kind] ?? "strata"} seed={m.seed} palette={PAL} className="w-full h-full" /></div>
                     <div className="p-3.5">
-                      <div className="text-[12px] text-muted capitalize">{m.kind === "estate" ? "Pending review" : m.kind}</div>
+                      <div className="text-[12px] text-muted capitalize">Draft · {m.kind}</div>
                       <div className="font-semibold truncate">{m.name}</div>
                     </div>
                   </div>

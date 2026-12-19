@@ -12,11 +12,13 @@ export class ApiError extends Error {
 }
 
 async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const file = body instanceof Blob;
   const res = await fetch(`${API_URL}${path}`, {
     method,
     credentials: "include",
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? {} : { "content-type": file ? "application/octet-stream" : "application/json" },
+    // A Blob's own type would replace the header, so send its bytes.
+    body: body === undefined ? undefined : file ? await body.arrayBuffer() : JSON.stringify(body),
   });
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? `request failed (${res.status})`);
@@ -38,7 +40,31 @@ export interface SiteConfig {
     registry: string | null;
     rent: string | null;
   };
+  /** Largest upload, and whether tokens can be minted here (IPFS is set up). */
+  media: { maxMb: number; minting: boolean };
   xtzUsd: { usd: number; at: string | null };
+}
+
+export interface Upload {
+  cid: string;
+  uri: string;
+  mime: string;
+  bytes: number;
+  width: number;
+  height: number;
+  /** Uploads by others that look the same. */
+  similar: { cid: string; uploader: string }[];
+}
+
+export interface TokenDraft {
+  cid: string;
+  name: string;
+  description: string;
+  attributes: { name: string; value: string }[];
+  editions: number;
+  royaltyBps: number;
+  tags?: string[];
+  game?: string;
 }
 
 export interface Page {
@@ -129,5 +155,7 @@ export const api = {
     const [slug, id] = key.split(":");
     return call<{ likes: number }>(on ? "PUT" : "DELETE", `/v1/me/likes/${encodeURIComponent(slug)}/${Number(id)}`);
   },
-
+  upload: (file: Blob) => call<Upload>("POST", "/v1/media", file),
+  /** Pins the picture and its metadata. Returns the URI for the token. */
+  metadata: (d: TokenDraft) => call<{ uri: string }>("POST", "/v1/metadata", d),
 };

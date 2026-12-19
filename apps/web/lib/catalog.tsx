@@ -18,7 +18,7 @@ interface Catalog {
   retry(): void;
 }
 
-const DEFAULT_CONFIG: SiteConfig = { network: "shadownet", feeBps: 150, contracts: { marketplace: null, studio: null, gameStudio: null, drops: null, registry: null, rent: null }, xtzUsd: { usd: 0.22, at: null } };
+const DEFAULT_CONFIG: SiteConfig = { network: "shadownet", feeBps: 150, contracts: { marketplace: null, studio: null, gameStudio: null, drops: null, registry: null, rent: null }, media: { maxMb: 50, minting: false }, xtzUsd: { usd: 0.22, at: null } };
 
 const CatalogCtx = createContext<Catalog | null>(null);
 

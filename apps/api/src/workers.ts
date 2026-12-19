@@ -5,6 +5,9 @@ import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { collections } from "./db/schema";
 import { indexOnce, refreshStats } from "./indexer/indexer";
+import { openBlobs } from "./media/blobs";
+import { mediaLibrary } from "./media/library";
+import { openPinner } from "./media/pin";
 import { tzktClient } from "./indexer/tzkt";
 
 export type Log = (msg: string) => void;
@@ -64,8 +67,17 @@ export async function ensureStudios(db: Db, config: Config) {
   }
 }
 
-/** Returns a function that stops everything. */
-export function startIndexer(db: Db, config: Config, log: Log) {
+/** Everything that runs on a schedule. Returns a function that stops it. */
+export function startWorkers(db: Db, config: Config, log: Log) {
+  const library = mediaLibrary(db, openBlobs(config), openPinner(config), config);
+  const stops = [
+    startIndexer(db, config, log),
+    loop("media", 10 * 60_000, () => library.maintain(), log),
+  ];
+  return async () => void (await Promise.all(stops.map((stop) => stop())));
+}
+
+function startIndexer(db: Db, config: Config, log: Log) {
   const tzkt = tzktClient(config.tzktUrl);
   const roles = {
     marketplace: config.INDEXER_MARKETPLACE,
