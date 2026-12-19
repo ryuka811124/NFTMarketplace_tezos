@@ -17,6 +17,7 @@
     "@fastify/cookie": "^11.1.6",
     "@fastify/cors": "^11.4.3",
     "@fastify/rate-limit": "^11.3.0",
+    "@taquito/utils": "^25.2.0",
     "@terrastra/shared": "*",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
@@ -24,6 +25,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@taquito/signer": "^25.2.0",
     "@types/pg": "^8.15.0",
     "drizzle-kit": "^0.31.11"
   }

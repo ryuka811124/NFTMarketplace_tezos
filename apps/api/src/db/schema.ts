@@ -172,3 +172,64 @@ export const drops = pgTable("drops", {
   blurb: text("blurb").notNull().default(""),
   display: jsonb("display").$type<{ style: ArtStyle; palette: string[] }>().notNull(),
 });
+
+/* --------------------------------------------------- Accounts and sign-in */
+
+/** One-time sign-in challenges. A nonce is used once and expires quickly. */
+export const authNonces = pgTable("auth_nonces", {
+  nonce: text("nonce").primaryKey(),
+  address: text("address").notNull(),
+  message: text("message").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** Sessions hold only a SHA-256 of the cookie token, never the token itself. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    address: text("address").notNull(),
+    userAgent: text("user_agent"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_address_idx").on(t.address)],
+);
+
+export interface ProfileLinks {
+  website?: string;
+  x?: string;
+  instagram?: string;
+}
+
+export const profiles = pgTable("profiles", {
+  address: text("address").primaryKey(),
+  displayName: text("display_name"),
+  bio: text("bio"),
+  avatarUrl: text("avatar_url"),
+  links: jsonb("links").$type<ProfileLinks>().notNull().default(sql`'{}'::jsonb`),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const watchlist = pgTable(
+  "watchlist",
+  {
+    address: text("address").notNull(),
+    slug: text("slug").notNull().references(() => collections.slug, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.address, t.slug] })],
+);
+
+export const likes = pgTable(
+  "likes",
+  {
+    address: text("address").notNull(),
+    contract: text("contract").notNull(),
+    tokenId: tokenId("token_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.address, t.contract, t.tokenId] })],
+);
