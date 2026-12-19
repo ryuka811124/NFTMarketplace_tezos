@@ -112,17 +112,23 @@ function Trust() {
 function ProfileForm() {
   const { data } = useApi<Me>("/v1/me");
   const say = useSay();
-  const [form, setForm] = useState<{ displayName: string; bio: string; website: string; x: string; instagram: string; avatarUrl: string | null } | null>(null);
+  const [form, setForm] = useState<{ displayName: string; bio: string; website: string; x: string; instagram: string; shows: string; avatarUrl: string | null } | null>(null);
   const p = data?.profile;
   useEffect(() => {
-    if (p) setForm((f) => f ?? { displayName: p.displayName ?? "", bio: p.bio ?? "", website: p.links.website ?? "", x: p.links.x ?? "", instagram: p.links.instagram ?? "", avatarUrl: p.avatarUrl });
+    if (p) setForm((f) => f ?? { displayName: p.displayName ?? "", bio: p.bio ?? "", website: p.links.website ?? "", x: p.links.x ?? "", instagram: p.links.instagram ?? "", shows: p.exhibitions.map((e) => [e.title, e.place, e.year, e.url].filter(Boolean).join(" | ")).join("\n"), avatarUrl: p.avatarUrl });
   }, [p]);
   if (!form || !p) return <div className="panel h-72 animate-pulse" />;
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
   const save = () =>
     say(async () => {
       const clean = (s: string) => s.trim() || undefined;
+      const exhibitions = form.shows.split("\n").filter((l) => l.trim()).map((l) => {
+        const [title, place, year, url] = l.split("|").map((x) => x.trim());
+        if (!title || !place || !/^\d{4}$/.test(year ?? "")) throw new Error(`Write each exhibition as Title | Place | Year. This one is not: ${l.trim()}`);
+        return { title, place, year: Number(year), ...(url ? { url } : {}) };
+      });
       await api.saveProfile({
+        exhibitions,
         displayName: form.displayName.trim() || null,
         bio: form.bio.trim() || null,
         avatarUrl: form.avatarUrl,
@@ -158,6 +164,7 @@ function ProfileForm() {
         <Field label="Instagram"><input className="input" maxLength={40} placeholder="@name" value={form.instagram} onChange={set("instagram")} /></Field>
       </div>
       <div className="mt-4"><Field label="About you"><textarea className="input h-24 py-2.5 resize-none" maxLength={280} value={form.bio} onChange={set("bio")} /></Field></div>
+      <div className="mt-4"><Field label="Exhibitions, for artists"><textarea className="input h-24 py-2.5" placeholder={"Title | Gallery, City | 2026 | https://link (optional)"} value={form.shows} onChange={set("shows")} /></Field></div>
       <button className="btn btn-primary mt-5" onClick={save}>Save profile</button>
     </section>
   );

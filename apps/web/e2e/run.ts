@@ -100,7 +100,7 @@ async function main() {
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       try {
-        await test({ page, base, api, wallet, ipfs: node.files, snap: async (n) => void (shots && (await page.screenshot({ path: join(shots, `${n}.png`), fullPage: true }))) });
+        await test({ page, base, api, wallet, ipfs: node.files, snap: async (n) => void (shots && (await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {}), await page.screenshot({ path: join(shots, `${n}.png`), fullPage: true }))) });
         if (errors.length) throw new Error(`page errors: ${errors.join("; ").slice(0, 500)}`);
         if (shots) await page.screenshot({ path: join(shots, `${name.replace(/\W+/g, "-")}.png`), fullPage: true });
         console.log(`ok   ${name}`);

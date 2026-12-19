@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LogOut, Menu, Moon, Search, Settings, ShieldCheck, ShoppingBag, Sun, User, Wallet, X } from "lucide-react";
+import { Award, LogOut, Menu, Moon, Search, Settings, ShieldCheck, ShoppingBag, Sun, User, Wallet, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useCatalog } from "@/lib/catalog";
 import { shortAddr, type Collection, type Item } from "@/lib/data";
@@ -223,6 +223,9 @@ export default function Header() {
                   <div className="h-px bg-line my-1" />
                   <Link href="/profile" className="flex items-center gap-2 px-3 h-10 rounded-lg hover:bg-card-2 text-sm">
                     <User className="w-4 h-4" /> Profile
+                  </Link>
+                  <Link href="/quests" className="flex items-center gap-2 px-3 h-10 rounded-lg hover:bg-card-2 text-sm">
+                    <Award className="w-4 h-4" /> Quests and badges
                   </Link>
                   <Link href="/settings" className="flex items-center gap-2 px-3 h-10 rounded-lg hover:bg-card-2 text-sm">
                     <Settings className="w-4 h-4" /> Settings

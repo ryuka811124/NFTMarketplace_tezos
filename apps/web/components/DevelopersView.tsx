@@ -20,6 +20,13 @@ const READS: [string, string][] = [
   ["/v1/accounts/:address/rent", "Rent that an address can collect or has collected."],
   ["/v1/accounts/:address/investor", "Whether an address may hold property units, and until when."],
   ["/v1/items/:slug/:id", "One item: holders, listings, offers, sales and activity."],
+  ["/v1/items/:slug/:id/usage", "For a game item: matches, win rate and whether it is equipped."],
+  ["/v1/items/:slug/:id/provenance", "Every owner of an item since its mint."],
+  ["/v1/sets?address=", "Sets of game items, with held pieces and the cheapest offer for each gap."],
+  ["/v1/quests?address=", "Quests and how far an address is."],
+  ["/v1/accounts/:address/artist", "Works, collectors and creator earnings of an artist."],
+  ["/v1/articles", "The journal. Add /:slug for the text."],
+  ["/v1/drops.ics", "Coming drops as a calendar."],
   ["/v1/activity", "Sales, listings, offers, transfers and mints. Filter with collection and kind; page with before."],
   ["/v1/accounts/:address/items", "What an address holds. by=creator for what it made."],
   ["/v1/accounts/:address/activity", "What an address did."],
@@ -29,6 +36,12 @@ const READS: [string, string][] = [
   ["/v1/drops", "Live and coming drops."],
   ["/v1/search?q=", "Collections, items and creators. Forgives typing errors."],
   ["/v1/media/:cid?w=640", "An IPFS picture, resized."],
+];
+const REPORTS: [string, string, string][] = [
+  ["POST /v1/partners/matches", "A finished match. Items that a player does not hold are named in the answer and not counted.", `{ "id": "match-81", "game": "Backgammon", "endedAt": "2026-12-20T18:00:00Z",
+  "players": [{ "address": "tz1…", "result": "win", "items": [{ "slug": "arena-boards", "tokenId": 12 }] }] }`],
+  ["PUT /v1/partners/equipped", "Everything a player has switched on in your game now. It replaces the last report.", `{ "address": "tz1…", "items": [{ "slug": "arena-boards", "tokenId": 12 }] }`],
+  ["POST /v1/partners/events", "Something a player did that a quest asks for. Its name starts with the name our team gave your key.", `{ "id": "visit-5512", "address": "tz1…", "event": "terracity.visit-property" }`],
 ];
 const EVENTS = ["sale", "list", "offer", "transfer", "mint"];
 
@@ -57,6 +70,19 @@ export default function DevelopersView() {
             <div key={path} className="py-2.5 grid sm:grid-cols-[280px_1fr] gap-x-4 gap-y-0.5 text-sm">
               <code className="num text-[13px] break-all">{path}</code>
               <span className="text-muted">{what}</span>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Reporting from a game or a partner site">
+        <p className="text-sm text-muted">Our team has to allow this for your key first. Give every report an <Code>id</Code> of your own: sending it twice counts once.</p>
+        <div className="mt-4 divide-y divide-line">
+          {REPORTS.map(([path, what, body]) => (
+            <div key={path} className="py-3 text-sm">
+              <code className="num text-[13px]">{path}</code>
+              <p className="text-muted mt-1">{what}</p>
+              <pre className="mt-2 rounded-xl bg-card-2 p-3 text-[12.5px] overflow-x-auto num">{body}</pre>
             </div>
           ))}
         </div>
@@ -108,7 +134,7 @@ function Keys() {
       <ul className="divide-y divide-line">
         {data?.keys.map((k) => (
           <li key={k.id} className="py-3 flex items-center gap-3 text-sm">
-            <span className="flex-1"><span className="font-medium">{k.name}</span> <code className="num text-dim">{k.prefix}…</code></span>
+            <span className="flex-1"><span className="font-medium">{k.name}</span> <code className="num text-dim">{k.prefix}…</code>{k.scopes.length > 0 && <span className="text-[12px] text-mint"> may report {k.scopes.join(", ")}</span>}</span>
             <span className="num text-[12px] text-muted">{k.usedToday.toLocaleString()} of {k.dailyQuota.toLocaleString()} today</span>
             <button aria-label={`Revoke ${k.name}`} className="text-dim hover:text-rose" onClick={() => act(() => api.keyRemove(k.id), "Key revoked")}><Trash2 className="w-4 h-4" /></button>
           </li>

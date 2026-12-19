@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { OwnerChip } from "@/components/Cards";
 import { AddCollection, Investors, RentDesk } from "@/components/AdminProperty";
+import { JournalDesk, KeysDesk, QuestsDesk, SetsDesk } from "@/components/AdminWorlds";
 import { REASONS } from "@/components/Trust";
 import { Empty, Tez } from "@/components/ui";
 import { api, type AdminCase, type FlaggedSale, type Me, type ModAction, type Target } from "@/lib/api";
@@ -11,7 +12,7 @@ import { fmtUsd, shortAddr } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { invalidate, useApi } from "@/lib/use-api";
 
-const TABS = { cases: "Reports and requests", investors: "Investors", rent: "Rent", add: "Add a collection", flags: "Suspicious sales", act: "Act on something", blocked: "Blocked addresses", log: "Decisions" };
+const TABS = { cases: "Reports and requests", investors: "Investors", rent: "Rent", add: "Add a collection", journal: "Journal", sets: "Sets", quests: "Quests", keys: "Partner keys", flags: "Suspicious sales", act: "Act on something", blocked: "Blocked addresses", log: "Decisions" };
 type Tab = keyof typeof TABS;
 
 const ACTION: Record<ModAction, string> = {
@@ -63,7 +64,7 @@ export default function AdminView() {
   return (
     <div className="mx-auto max-w-[1200px] px-4 sm:px-6 pt-10">
       <h1 className="display text-4xl sm:text-5xl font-bold">Admin</h1>
-      <div className="mt-8 flex gap-6 border-b border-line overflow-x-auto no-scrollbar">
+      <div className="mt-8 flex flex-wrap gap-x-6 border-b border-line">
         {(Object.keys(TABS) as Tab[]).map((t) => <button key={t} className="tab shrink-0" data-on={tab === t} onClick={() => setTab(t)}>{TABS[t]}</button>)}
       </div>
       <div className="pt-6">
@@ -71,6 +72,10 @@ export default function AdminView() {
         {tab === "investors" && <Investors />}
         {tab === "rent" && <RentDesk />}
         {tab === "add" && <AddCollection />}
+        {tab === "journal" && <JournalDesk />}
+        {tab === "sets" && <SetsDesk />}
+        {tab === "quests" && <QuestsDesk />}
+        {tab === "keys" && <KeysDesk />}
         {tab === "flags" && <Flags />}
         {tab === "act" && <Act />}
         {tab === "blocked" && <Blocked />}
@@ -239,6 +244,14 @@ const LOGGED: Record<string, string> = {
   approve_investor: "Approve an investor",
   reject_investor: "Turn an investor down",
   add_collection: "Add a collection",
+  publish_article: "Publish an article",
+  save_article: "Save a draft",
+  remove_article: "Remove an article",
+  save_set: "Save a set",
+  remove_set: "Remove a set",
+  save_quest: "Save a quest",
+  remove_quest: "Remove a quest",
+  key_rights: "Change a key's rights",
 };
 
 function Log() {

@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Bell, BellRing, Check, Loader2, Minus, Plus, ShieldCheck, Timer } from "lucide-react";
+import { Bell, BellRing, CalendarPlus, Check, Loader2, Minus, Plus, ShieldCheck, Timer } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import { CatBadge, Countdown, Empty, Tez, Usd } from "@/components/ui";
 import { fmtNum, type Drop } from "@/lib/data";
 import { useApi } from "@/lib/use-api";
 import { api, type Alert } from "@/lib/api";
+import { API_URL } from "@/lib/chain";
 import { mintDrop } from "@/lib/calls";
 import { useStore } from "@/lib/store";
 import { useTx } from "@/lib/use-tx";
@@ -24,6 +25,7 @@ export default function DropsView({ initial }: { initial: { drops: Drop[] } | nu
       <div className="label mb-2">Launchpad</div>
       <h1 className="display text-4xl sm:text-5xl font-bold">Drops</h1>
       <p className="text-muted mt-2 max-w-2xl text-sm">Primary mints from verified creators, game studios and property issuers. Every drop has a fixed supply and a per-wallet limit, and royalties are enforced from the first sale.</p>
+      <a href={`${API_URL}/v1/drops.ics`} className="btn btn-ghost h-9 text-[13px] mt-4"><CalendarPlus className="w-4 h-4" /> Add the calendar of drops</a>
 
       {featured && <FeaturedDrop key={featured.slug + featured.name} d={featured} />}
       {!drops.length && !loading && <div className="mt-8"><Empty title="No drops scheduled" body="New drops appear here as soon as a creator sets one up." /></div>}

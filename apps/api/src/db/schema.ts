@@ -423,12 +423,21 @@ export interface ProfileLinks {
   instagram?: string;
 }
 
+export interface Exhibition {
+  title: string;
+  place: string;
+  year: number;
+  url?: string;
+}
+
 export const profiles = pgTable("profiles", {
   address: text("address").primaryKey(),
   displayName: text("display_name"),
   bio: text("bio"),
   avatarUrl: text("avatar_url"),
   links: jsonb("links").$type<ProfileLinks>().notNull().default(sql`'{}'::jsonb`),
+  /** An artist's shows, as they tell them. */
+  exhibitions: jsonb("exhibitions").$type<Exhibition[]>().notNull().default(sql`'[]'::jsonb`),
   /** Set after our team checked who this is. */
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -534,6 +543,130 @@ export const liveListings = pgView("live_listings").as((qb) =>
 export const liveOffers = pgView("live_offers").as((qb) =>
   qb.select().from(offers).where(allowed(sql.raw("offers.contract"), sql.raw("offers.token_id"), sql.raw("offers.bidder"))),
 );
+
+/* ------------------------------------------------------- Games and quests */
+
+/** Matches that a partner game reports. */
+export const matches = pgTable(
+  "matches",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    /** The partner's key; null for demo matches. */
+    keyId: bigint("key_id", { mode: "number" }).references(() => apiKeys.id),
+    /** The partner's own number for it, so that nothing counts twice. */
+    ref: text("ref").notNull(),
+    game: text("game").notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [uniqueIndex("matches_ref_idx").on(t.keyId, t.ref)],
+);
+
+/** Items that a player held and used in a match. */
+export const matchItems = pgTable(
+  "match_items",
+  {
+    matchId: bigint("match_id", { mode: "number" }).notNull().references(() => matches.id, { onDelete: "cascade" }),
+    contract: text("contract").notNull(),
+    tokenId: tokenId("token_id").notNull(),
+    address: text("address").notNull(),
+    result: text("result").$type<"win" | "loss" | "draw">().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.matchId, t.contract, t.tokenId, t.address] }), index("match_items_token_idx").on(t.contract, t.tokenId), index("match_items_address_idx").on(t.address)],
+);
+
+/** What players have switched on in a game now. */
+export const equipped = pgTable(
+  "equipped",
+  {
+    keyId: bigint("key_id", { mode: "number" }).notNull().references(() => apiKeys.id),
+    address: text("address").notNull(),
+    contract: text("contract").notNull(),
+    tokenId: tokenId("token_id").notNull(),
+    since: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.keyId, t.address, t.contract, t.tokenId] }), index("equipped_token_idx").on(t.contract, t.tokenId)],
+);
+
+/** One place in a set: any token with these traits, or one of these tokens. */
+export interface SetPiece {
+  name: string;
+  traits?: Record<string, string>;
+  tokenIds?: number[];
+}
+
+/** Items of one collection that belong together, such as those of a season. */
+export const itemSets = pgTable("item_sets", {
+  slug: text("slug").primaryKey(),
+  name: text("name").notNull(),
+  blurb: text("blurb").notNull().default(""),
+  collection: text("collection").notNull().references(() => collections.slug, { onDelete: "cascade" }),
+  pieces: jsonb("pieces").$type<SetPiece[]>().notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** One thing to do. The first five are read from the chain; "play" and "event" come from partners. */
+export type QuestStep =
+  | { kind: "buy" | "sell" | "mint" | "hold"; count: number; category?: Category }
+  | { kind: "set"; set: string }
+  | { kind: "play"; count: number }
+  | { kind: "event"; event: string; count: number; label: string };
+
+export const quests = pgTable("quests", {
+  slug: text("slug").primaryKey(),
+  name: text("name").notNull(),
+  blurb: text("blurb").notNull().default(""),
+  /** The name of the badge it gives. Nothing with a cash value. */
+  badge: text("badge").notNull(),
+  steps: jsonb("steps").$type<QuestStep[]>().notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull().defaultNow(),
+  endsAt: timestamp("ends_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** What someone did on a partner's site. */
+export const questEvents = pgTable(
+  "quest_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    keyId: bigint("key_id", { mode: "number" }).notNull().references(() => apiKeys.id),
+    ref: text("ref").notNull(),
+    address: text("address").notNull(),
+    event: text("event").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("quest_events_ref_idx").on(t.keyId, t.ref), index("quest_events_address_idx").on(t.address, t.event)],
+);
+
+export const questAwards = pgTable(
+  "quest_awards",
+  {
+    quest: text("quest").notNull().references(() => quests.slug, { onDelete: "cascade" }),
+    address: text("address").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.quest, t.address] }), index("quest_awards_address_idx").on(t.address)],
+);
+
+/* --------------------------------------------------------------- Journal */
+
+export const ARTICLE_KINDS = ["interview", "feature", "guide", "news"] as const;
+
+export const articles = pgTable("articles", {
+  slug: text("slug").primaryKey(),
+  kind: text("kind").$type<(typeof ARTICLE_KINDS)[number]>().notNull(),
+  title: text("title").notNull(),
+  summary: text("summary").notNull().default(""),
+  /** Plain text with a few marks; the web app never treats it as HTML. */
+  body: text("body").notNull(),
+  cover: text("cover").notNull().default(""),
+  author: text("author").notNull(),
+  /** Collections it is about; it is linked from their pages. */
+  collections: text("collections").array().notNull().default(sql`'{}'::text[]`),
+  /** Null while it is a draft. */
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /* ---------------------------------------------------------------- Indexer */
 
@@ -647,6 +780,8 @@ export const apiKeys = pgTable(
     /** Its first characters, to tell keys apart. */
     prefix: text("prefix").notNull(),
     dailyQuota: integer("daily_quota").notNull(),
+    /** What our team lets this key report: "matches", or "quests:<name>" for events called <name>.*. */
+    scopes: text("scopes").array().notNull().default(sql`'{}'::text[]`),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: createdAt(),
   },

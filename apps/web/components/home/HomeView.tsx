@@ -6,16 +6,18 @@ import { ArrowRight, ArrowUpRight, ShieldCheck, Timer } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import CollectionLogo from "@/components/CollectionLogo";
 import { ItemCard } from "@/components/Cards";
+import { ArticleCard } from "@/components/Journal";
 import { HeroChart, TokenTicker } from "@/components/Market";
 import SheenHeadline from "@/components/home/SheenHeadline";
 import Nexus from "@/components/home/Nexus";
 import Staircase, { stairTiles, type Tile } from "@/components/home/Staircase";
 import { CatBadge, Change, Countdown, Sparkline, Tez, Usd, Verified } from "@/components/ui";
+import type { ArticleCard as Article } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
 import { CATEGORY_META, WORLD_PHOTOS, fmtNum, fmtUsd, type Category, type Drop, type Item, type Period } from "@/lib/data";
 import { useApi } from "@/lib/use-api";
 
-export default function HomeView({ picks, drops }: { picks: { items: Item[] } | null; drops: { drops: Drop[] } | null }) {
+export default function HomeView({ picks, drops, articles }: { picks: { items: Item[] } | null; drops: { drops: Drop[] } | null; articles: Article[] }) {
   const { collections } = useCatalog();
   const items = useApi<{ items: Item[] }>("/v1/highlights?per=4", { initial: picks, ttl: 60_000 }).data?.items;
   const dropList = useApi<{ drops: Drop[] }>("/v1/drops", { initial: drops }).data?.drops;
@@ -42,6 +44,12 @@ export default function HomeView({ picks, drops }: { picks: { items: Item[] } | 
       <Playable items={pick("games", 2, 8)} />
       <Gallery items={pick("art", 1, 5)} />
       <DropsRail drops={dropList ?? []} />
+      {articles.length > 0 && (
+        <section className="mx-auto max-w-[1480px] px-4 sm:px-6 mt-28">
+          <Head kicker="Journal" title="From our team" href="/journal" cta="All articles" />
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{articles.map((a) => <ArticleCard key={a.slug} a={a} />)}</div>
+        </section>
+      )}
       <Nexus />
       <Closing />
     </>

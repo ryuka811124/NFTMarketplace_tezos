@@ -243,7 +243,8 @@ export async function listItems(db: Db, f: ItemFilter = {}): Promise<{ items: It
   if (f.slugs?.length) where.push(sql`slug IN (${sql.join(f.slugs.map((s) => sql`${s}`), sql`, `)})`);
   if (f.category) where.push(sql`category = ${f.category}`);
   if (f.creator) {
-    where.push(sql`EXISTS (SELECT 1 FROM tokens c WHERE c.contract = item_view.contract AND c.token_id = item_view."tokenId" AND c.creator = ${f.creator})`);
+    where.push(sql`EXISTS (SELECT 1 FROM tokens c WHERE c.contract = item_view.contract AND c.token_id = item_view."tokenId"
+      AND coalesce(c.creator, (SELECT x.creator_addr FROM collections x WHERE x.contract = c.contract)) = ${f.creator})`);
   }
   if (f.owner) {
     where.push(sql`EXISTS (SELECT 1 FROM holdings h WHERE h.contract = item_view.contract

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Bell, Building2, Check, Clock, FileText, Gamepad2, Heart, Maximize2, Plus, Send, Share2, ShieldCheck, Tag, Users, X } from "lucide-react";
+import { ProvenancePanel } from "@/components/Artist";
+import { UsagePanel } from "@/components/Play";
 import { ReportButton } from "@/components/Trust";
 import Artwork from "@/components/Artwork";
 import CollectionLogo from "@/components/CollectionLogo";
@@ -268,9 +270,11 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
             <div className="mt-4 panel p-5" style={{ borderColor: "color-mix(in oklab, var(--violet) 35%, transparent)" }}>
               <div className="flex items-center gap-2 text-violet text-sm font-semibold"><Gamepad2 className="w-4 h-4" /> In-game utility · {c.game.game}</div>
               <p className="text-sm text-muted mt-2">{c.game.utility}</p>
-              <div className="mt-3 text-[13px] text-dim">Liquen Arena reads this token from your wallet when you sign in, so there is nothing to claim.</div>
+              <div className="mt-3 text-[13px] text-dim">Liquen Arena reads this token from your wallet when you sign in, so there is nothing to claim. <Link href="/sets" className="text-brand">See sets to complete</Link></div>
             </div>
           )}
+
+          {c.game && <UsagePanel slug={slug} id={it.id} />}
 
           {/* price history */}
           <div className="mt-4 panel p-5">
@@ -327,6 +331,8 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
               </div>
             )}
           </div>
+
+          <ProvenancePanel slug={slug} id={it.id} />
 
           {/* details */}
           <div className="mt-4 panel p-5 text-sm space-y-2.5">

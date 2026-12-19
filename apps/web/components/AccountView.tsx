@@ -5,15 +5,18 @@ import { Copy, Globe } from "lucide-react";
 import ActivityTable from "@/components/ActivityTable";
 import { CollectionCard, ItemCard } from "@/components/Cards";
 import { ProfilePicture } from "@/components/ProfilePicture";
+import { ArtistTab } from "@/components/Artist";
+import { Badges } from "@/components/Play";
 import { ReportButton, ReputationPanel } from "@/components/Trust";
 import { CardSkeletons, Empty, Verified } from "@/components/ui";
-import type { Profile } from "@/lib/api";
+import type { ArtistFigures, Profile } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
 import { shortAddr } from "@/lib/data";
 import { useStore } from "@/lib/store";
+import { useApi } from "@/lib/use-api";
 import { useItemPages } from "@/lib/use-pages";
 
-type Tab = "collected" | "collections" | "activity";
+type Tab = "collected" | "created" | "collections" | "activity";
 
 /** The public page of any address. */
 export default function AccountView({ profile }: { profile: Profile }) {
@@ -22,6 +25,8 @@ export default function AccountView({ profile }: { profile: Profile }) {
   const { collections } = useCatalog();
   const [tab, setTab] = useState<Tab>("collected");
   const held = useItemPages(`/v1/accounts/${address}/items?limit=40&sort=id`);
+  const artist = useApi<ArtistFigures>(`/v1/accounts/${address}/artist`).data;
+  const maker = !!artist && (artist.works > 0 || artist.exhibitions.length > 0);
   const created = collections.filter((c) => c.creatorAddr === address);
   // Demo creators have no saved profile; their name is on their collections.
   const name = profile.displayName ?? created[0]?.creator ?? shortAddr(address);
@@ -58,13 +63,14 @@ export default function AccountView({ profile }: { profile: Profile }) {
           </div>
         </div>
         {profile.bio && <p className="mt-5 max-w-2xl text-muted">{profile.bio}</p>}
+        <Badges address={address} />
         <ReputationPanel address={address} />
 
         <div className="mt-8 flex gap-6 border-b border-line overflow-x-auto no-scrollbar">
-          {(["collected", "collections", "activity"] as Tab[]).map((t) => (
+          {(["collected", ...(maker ? ["created"] : []), "collections", "activity"] as Tab[]).map((t) => (
             <button key={t} className="tab capitalize shrink-0" data-on={tab === t} onClick={() => setTab(t)}>
               {t}
-              {t !== "activity" && <span className="num text-dim ml-1">{t === "collected" ? held.total : created.length}</span>}
+              {t !== "activity" && <span className="num text-dim ml-1">{t === "collected" ? held.total : t === "created" ? artist!.works : created.length}</span>}
             </button>
           ))}
         </div>
@@ -85,6 +91,7 @@ export default function AccountView({ profile }: { profile: Profile }) {
                 )}
               </>
             ))}
+          {tab === "created" && artist && <ArtistTab address={address} figures={artist} />}
           {tab === "collections" &&
             (created.length === 0 ? (
               <Empty title="No collections from this address" />

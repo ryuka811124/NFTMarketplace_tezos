@@ -15,7 +15,7 @@ import { requireAccount } from "./account";
 declare module "fastify" {
   interface FastifyRequest {
     /** The partner key used, "bad" for one we do not know, or null for none. */
-    partner: { id: number; quota: number } | "bad" | null;
+    partner: { id: number; quota: number; scopes: string[] } | "bad" | null;
   }
 }
 
@@ -32,7 +32,7 @@ export function partnerKeys(app: FastifyInstance, db: Db) {
     if (given === undefined) return;
     req.partner = "bad";
     if (typeof given !== "string" || !KEY.test(given)) return;
-    const [k] = await db.select({ id: apiKeys.id, quota: apiKeys.dailyQuota }).from(apiKeys).where(and(eq(apiKeys.keyHash, hash(given)), isNull(apiKeys.revokedAt)));
+    const [k] = await db.select({ id: apiKeys.id, quota: apiKeys.dailyQuota, scopes: apiKeys.scopes }).from(apiKeys).where(and(eq(apiKeys.keyHash, hash(given)), isNull(apiKeys.revokedAt)));
     if (k) req.partner = k;
   });
   app.addHook("preHandler", async (req, reply) => {
@@ -54,7 +54,7 @@ export function partnerRoutes(app: FastifyInstance, db: Db, config: Config, secr
 
   app.get("/v1/me/api-keys", signedIn, async (req) => {
     const rows = await db
-      .select({ id: apiKeys.id, name: apiKeys.name, prefix: apiKeys.prefix, dailyQuota: apiKeys.dailyQuota, createdAt: apiKeys.createdAt, usedToday: sql<number>`coalesce(${apiUsage.requests}, 0)` })
+      .select({ id: apiKeys.id, name: apiKeys.name, prefix: apiKeys.prefix, dailyQuota: apiKeys.dailyQuota, scopes: apiKeys.scopes, createdAt: apiKeys.createdAt, usedToday: sql<number>`coalesce(${apiUsage.requests}, 0)` })
       .from(apiKeys)
       .leftJoin(apiUsage, and(eq(apiUsage.keyId, apiKeys.id), eq(apiUsage.day, today())))
       .where(and(eq(apiKeys.address, req.account!), isNull(apiKeys.revokedAt)))

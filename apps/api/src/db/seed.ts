@@ -7,7 +7,8 @@ import { sql } from "drizzle-orm";
 import { COLLECTIONS, DROPS, fakeAddr, fakeOpHash, getActivity, getItems, priceHistory, volumeHistory, XTZ_USD } from "../demo/catalogue";
 import { hashStr, mulberry32 } from "@terrastra/shared";
 import type { Db } from "./client";
-import { activity, collectionStats, collectionStatsDaily, collections, drops, holdings, listings, offers, propertyUpdates, rentDistributions, tokens } from "./schema";
+import { DEMO_ARTICLES, DEMO_QUESTS, DEMO_SETS, demoMatches } from "../demo/worlds";
+import { activity, articles, collectionStats, collectionStatsDaily, collections, drops, holdings, itemSets, listings, matches, matchItems, offers, propertyUpdates, quests, rentDistributions, tokens } from "./schema";
 
 export const toMutez = (tez: number) => Math.round(tez * 1_000_000);
 /** Seeded listings and offers belong to no contract. */
@@ -217,6 +218,18 @@ export async function seedDemo(db: Db, now = new Date()) {
         );
       }
     }
+
+    for (const c of COLLECTIONS.filter((x) => x.category === "games")) {
+      const played = demoMatches(c.slug, getItems(c.slug), 400, now);
+      const added = await tx.insert(matches).values(played.map(({ ref, game, endedAt }) => ({ ref, game, endedAt }))).returning({ id: matches.id, ref: matches.ref });
+      const idOf = new Map(added.map((m) => [m.ref, m.id]));
+      await tx.insert(matchItems).values(played.flatMap((m) => m.players.map((p) => ({ matchId: idOf.get(m.ref)!, contract: c.contract, tokenId: p.id, address: p.owner, result: p.result }))));
+    }
+    await tx.insert(itemSets).values(DEMO_SETS.map(({ endsInDays, ...s }) => ({ ...s, endsAt: endsInDays ? hoursAhead(endsInDays * 24) : null })));
+    await tx.insert(quests).values(DEMO_QUESTS);
+    await tx.insert(articles).values(
+      DEMO_ARTICLES.map(({ daysAgo, cover, ...a }) => ({ ...a, cover: COLLECTIONS.find((c) => c.slug === cover)!.cover, author: "The Terrastra team", publishedAt: hoursAhead(-24 * daysAgo) })),
+    );
 
     for (const d of DROPS) {
       await tx.insert(drops).values({

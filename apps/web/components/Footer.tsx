@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const COLS = [
-  { h: "Marketplace", l: [["Explore", "/explore"], ["Real Estate", "/explore?cat=estate"], ["Games", "/explore?cat=games"], ["Art", "/explore?cat=art"], ["Drops", "/drops"]] },
+  { h: "Marketplace", l: [["Explore", "/explore"], ["Real Estate", "/explore?cat=estate"], ["Games", "/explore?cat=games"], ["Art", "/explore?cat=art"], ["Drops", "/drops"], ["Sets", "/sets"], ["Quests", "/quests"], ["Journal", "/journal"]] },
   { h: "Create", l: [["Mint an NFT", "/create"], ["Tokenize a property", "/create?type=estate"], ["Launch game assets", "/create?type=game"], ["Creator royalties", "/create"], ["Developers", "/developers"]] },
   // The Terraloom ecosystem. Liquen Arena is named without a link.
   { h: "Terraloom ecosystem", l: [["TERRACITY", "https://terracity.vercel.app/"], ["Liquen Arena", ""], ["Tezos", "https://tezos.com/"]] },

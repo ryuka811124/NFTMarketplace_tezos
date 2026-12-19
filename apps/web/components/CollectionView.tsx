@@ -9,6 +9,7 @@ import CollectionLogo from "@/components/CollectionLogo";
 import { ItemCard } from "@/components/Cards";
 import { ReportButton, VerifyButton } from "@/components/Trust";
 import AlertModal from "@/components/AlertModal";
+import { Related } from "@/components/Play";
 import PropertyView from "@/components/PropertyView";
 import ActivityTable from "@/components/ActivityTable";
 import { OfferModal } from "@/components/TradeModals";
@@ -138,6 +139,7 @@ export default function CollectionView({ initial }: { initial: Collection }) {
           ))}
         </div>
 
+        {tab === "items" && <Related slug={c.slug} game={!!c.game} />}
         {tab === "items" && <Items c={c} />}
         {tab === "property" && <PropertyView c={c} />}
         {tab === "activity" && <ActivityTable slug={c.slug} />}

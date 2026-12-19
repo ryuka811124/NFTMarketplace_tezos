@@ -351,6 +351,107 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     assert.deepEqual(steps((await sent(r.page))[0]), [`claim@${CONTRACTS.rent}:0`]);
   },
 
+  "the missing pieces of a set go to the cart": async (r) => {
+    await connect(r, "/collection/grandmaster-sets");
+    await r.page.getByRole("link", { name: "Set: Staunton Four" }).click();
+    await r.page.getByRole("heading", { name: "Sets", exact: true }).waitFor();
+    const sets = (await (await fetch(`${r.api}/v1/sets?address=${r.wallet}`)).json()).sets;
+    const five = sets.find((s: { slug: string }) => s.slug === "four-materials");
+    const gaps = five.pieces.filter((p: { cheapest: object | null }) => p.cheapest).length;
+    assert.ok(gaps > 1);
+    const card = r.page.locator("section", { hasText: "Four Materials" });
+    await card.getByRole("button", { name: `Add ${gaps} missing pieces` }).scrollIntoViewIfNeeded();
+    await r.snap("sets");
+    await card.getByRole("button", { name: `Add ${gaps} missing pieces` }).click();
+    await r.page.getByText(new RegExp(`^Cart ${gaps}$`)).waitFor();
+  },
+
+  "a game reports a match, and the item page shows it": async (r) => {
+    await connect(r, "/developers");
+    await r.page.getByLabel("Key name").fill("Liquen Arena");
+    await r.page.getByRole("button", { name: "Create key" }).click();
+    const key = (await r.page.getByRole("button", { name: /^tsk_/ }).innerText()).trim();
+    const item = (await (await fetch(`${r.api}/v1/collections/arena-boards/items?limit=1&sort=id`)).json()).items[0];
+    const report = async () => (await fetch(`${r.api}/v1/partners/matches`, { method: "POST", headers: { "x-api-key": key, "content-type": "application/json" }, body: JSON.stringify({ id: "e2e-1", game: "Backgammon", players: [{ address: item.owner, result: "win", items: [{ slug: item.slug, tokenId: item.id }] }] }) })).status;
+    assert.equal(await report(), 403);
+    await r.page.goto(`${r.base}/admin`);
+    await r.page.getByRole("button", { name: "Partner keys" }).click();
+    await r.page.getByRole("checkbox").first().check();
+    await r.snap("admin-keys");
+    await r.page.getByRole("button", { name: "Save", exact: true }).first().click();
+    await r.page.getByText("Rights changed").waitFor();
+    const matches = async () => (await (await fetch(`${r.api}/v1/items/${item.slug}/${item.id}/usage`)).json()).matches;
+    const was = await matches();
+    assert.equal(await report(), 201);
+    assert.equal(await matches(), was + 1);
+    await r.page.goto(`${r.base}/item/${item.slug}/${item.id}`);
+    await r.page.getByText("In play").waitFor();
+    await r.page.getByText("Provenance", { exact: true }).waitFor();
+    await r.snap("game-item");
+  },
+
+  "make a quest, finish it, and wear its badge": async (r) => {
+    await connect(r, "/admin");
+    await r.page.getByRole("button", { name: "Quests", exact: true }).click();
+    await r.page.getByLabel("Name", { exact: true }).fill("Art lover");
+    await r.page.getByLabel("Badge", { exact: true }).fill("Patron");
+    await r.page.getByLabel("Step 1").selectOption("hold");
+    await r.page.getByLabel("Category").selectOption("art");
+    await r.snap("admin-quests");
+    await r.page.getByRole("button", { name: "Save quest" }).click();
+    await r.page.getByText("Quest saved").waitFor();
+    await r.page.goto(`${r.base}/quests`);
+    await r.page.getByText("Hold an art item").first().waitFor();
+    await r.snap("quests");
+    await r.page.locator("section", { hasText: "Art lover" }).getByRole("button", { name: "Get the badge" }).click();
+    await r.page.getByText("New badge: Patron").waitFor();
+    await r.page.goto(`${r.base}/profile/${r.wallet}`);
+    await r.page.getByRole("link", { name: "Patron" }).waitFor();
+  },
+
+  "an artist's page shows works, earnings and shows": async (r) => {
+    await connect(r, "/settings");
+    await r.page.getByLabel("Exhibitions, for artists").fill("Layers | Gallery One, Lisbon | 2025 | https://example.com/layers");
+    await r.page.getByRole("button", { name: "Save profile" }).click();
+    await r.page.getByText("Profile saved").waitFor();
+    await r.page.goto(`${r.base}/profile/${r.wallet}`);
+    await r.page.getByRole("button", { name: /^created/i }).click();
+    await r.page.getByText("Gallery One, Lisbon").waitFor();
+    const c = (await (await fetch(`${r.api}/v1/collections/chromatic-strata`)).json()).collection;
+    await r.page.goto(`${r.base}/profile/${c.creatorAddr}`);
+    await r.page.getByRole("button", { name: /^created/i }).click();
+    await r.page.getByText("Creator earnings by month").waitFor();
+    await r.snap("artist");
+  },
+
+  "write an article, publish it, and read it": async (r) => {
+    await connect(r, "/admin");
+    await r.page.getByRole("button", { name: "Journal" }).click();
+    await r.page.getByRole("button", { name: "Write an article" }).click();
+    await r.page.getByLabel("Title", { exact: true }).fill("Why we mint in editions");
+    await r.page.getByLabel("Author").fill("The team");
+    await r.page.getByLabel("Text", { exact: true }).fill("Some **bold** words, <img src=x onerror=alert(1)> and [a link](https://tezos.com) and [a trap](javascript:alert(1)).\n\n## Two parts\n\n- one\n- two\n\n/collection/glass-bodies");
+    await r.page.getByRole("heading", { name: "Two parts" }).waitFor();
+    await r.snap("admin-journal");
+    await r.page.getByRole("button", { name: "Save draft" }).click();
+    await r.page.getByText("Draft saved").waitFor();
+    assert.equal((await fetch(`${r.base}/journal/why-we-mint-in-editions`)).status, 404);
+    await r.page.getByRole("button", { name: "Why we mint in editions", exact: true }).click();
+    await r.page.getByRole("button", { name: "Publish", exact: true }).click();
+    await r.page.getByText("Published", { exact: true }).waitFor();
+    await r.page.goto(`${r.base}/journal/why-we-mint-in-editions`);
+    await r.page.getByRole("heading", { name: "Why we mint in editions" }).waitFor();
+    assert.equal(await r.page.locator("article img[src='x']").count(), 0);
+    assert.equal(await r.page.getByRole("link", { name: "a trap" }).count(), 0);
+    assert.equal(await r.page.getByRole("link", { name: "a link" }).getAttribute("rel"), "noopener noreferrer");
+    await r.page.goto(`${r.base}/journal/how-property-units-work`);
+    await r.page.getByRole("heading", { name: "Two prices to compare" }).waitFor();
+    await r.snap("article");
+    await r.page.goto(`${r.base}/drops`);
+    const ics = await fetch((await r.page.getByRole("link", { name: "Add the calendar of drops" }).getAttribute("href"))!);
+    assert.match(await ics.text(), /BEGIN:VEVENT/);
+  },
+
   "report an item, hide it, and show it again": async (r) => {
     const item = (await (await fetch(`${r.api}/v1/collections/azure-cove/items?limit=1&sort=id`)).json()).items[0];
     const url = `${r.base}/item/azure-cove/${item.id}`;

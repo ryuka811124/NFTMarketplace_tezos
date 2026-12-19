@@ -9,6 +9,8 @@ import { ZodError } from "zod";
 import type { Config } from "./config";
 import type { Database } from "./db/client";
 import { indexerState } from "./db/schema";
+import { journalRoutes } from "./routes/journal";
+import { worldRoutes } from "./routes/worlds";
 import { accountRoutes } from "./routes/account";
 import { currentRate } from "./rates";
 import type { Blobs } from "./media/blobs";
@@ -92,6 +94,8 @@ export async function buildApp({ config, database, blobs, pinner, secrets, mail 
   accountRoutes(app, database.db, config);
   moderationRoutes(app, database.db, config);
   propertyRoutes(app, database.db, config, secrets, blobs);
+  worldRoutes(app, database.db, config);
+  journalRoutes(app, database.db, config);
   notificationRoutes(app, database.db, config, secrets, mail);
   partnerRoutes(app, database.db, config, secrets);
   streamRoutes(app, database.db, config);

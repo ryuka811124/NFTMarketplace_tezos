@@ -178,6 +178,8 @@ export interface ApiKey {
   name: string;
   prefix: string;
   dailyQuota: number;
+  /** What our team lets it report. */
+  scopes: string[];
   usedToday: number;
   createdAt: string;
 }
@@ -200,6 +202,7 @@ export interface Profile {
   bio: string | null;
   avatarUrl: string | null;
   links: { website?: string; x?: string; instagram?: string };
+  exhibitions: Exhibition[];
   /** Our team checked who this is. */
   verified: boolean;
 }
@@ -302,6 +305,126 @@ export interface PropertyApplication {
   yieldPct: number;
 }
 
+/* ---------------------------------------- Games, quests, artists, journal */
+
+export interface Usage {
+  matches: number;
+  wins: number;
+  draws: number;
+  winPct: number | null;
+  last30Days: number;
+  players: number;
+  lastPlayed: string | null;
+  games: { game: string; matches: number }[];
+  equippedBy: number;
+  demo: boolean;
+}
+
+export interface SetPiece {
+  name: string;
+  traits?: Record<string, string>;
+  tokenIds?: number[];
+}
+
+export interface ItemSet {
+  slug: string;
+  name: string;
+  blurb: string;
+  collection: string;
+  endsAt: string | null;
+  held: number;
+  toComplete: number | null;
+  pieces: { name: string; supply: number; held: string | null; cheapest: { key: string; price: number } | null }[];
+}
+
+export type QuestStep =
+  | { kind: "buy" | "sell" | "mint" | "hold"; count: number; category?: "estate" | "games" | "art" }
+  | { kind: "set"; set: string }
+  | { kind: "play"; count: number }
+  | { kind: "event"; event: string; count: number; label: string };
+
+export interface QuestInput {
+  name: string;
+  blurb: string;
+  badge: string;
+  endsAt: string | null;
+  steps: QuestStep[];
+}
+
+export interface Quest {
+  slug: string;
+  name: string;
+  blurb: string;
+  badge: string;
+  startsAt: string;
+  endsAt: string | null;
+  steps: { label: string; count: number; done: number; set: string | null; source: string }[];
+  complete: boolean;
+  awardedAt: string | null;
+}
+
+export interface Badge {
+  quest: string;
+  badge: string;
+  name: string;
+  at: string;
+}
+
+export interface Exhibition {
+  title: string;
+  place: string;
+  year: number;
+  url?: string;
+}
+
+export interface ArtistFigures {
+  works: number;
+  collections: number;
+  collectors: number;
+  demo: boolean;
+  sales: number;
+  firstSales: number;
+  royalties: number;
+  royaltiesUsd: number;
+  highestSale: number | null;
+  byMonth: { month: string; royalties: number }[];
+  exhibitions: Exhibition[];
+}
+
+export interface Provenance {
+  creator: string;
+  creatorName: string | null;
+  editions: number;
+  frozen: boolean;
+  demo: boolean;
+  steps: { kind: "mint" | "sale" | "transfer"; at: string; from: string; to: string; price: number | null; amount: number; op: string | null }[];
+}
+
+export interface ArticleCard {
+  slug: string;
+  kind: "interview" | "feature" | "guide" | "news";
+  title: string;
+  summary: string;
+  cover: string;
+  author: string;
+  collections: string[];
+  publishedAt: string | null;
+}
+
+export interface Article extends ArticleCard {
+  body: string;
+}
+
+export interface AdminKey {
+  id: number;
+  address: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  dailyQuota: number;
+  createdAt: string;
+}
+
 /* ------------------------------------------------------------ Moderation */
 
 export type Target = { address: string } | { slug: string; tokenId?: number };
@@ -383,6 +506,15 @@ export const api = {
   adminClose: (id: number, b: { decision: "upheld" | "rejected"; actions: ModAction[]; note: string }) => call<{ closed: number }>("POST", `/v1/admin/cases/${id}`, b),
   adminAct: (action: ModAction, target: Target, note: string) => call("POST", "/v1/admin/actions", { action, target, note }),
   adminFlag: (id: number, excluded: boolean) => call("POST", `/v1/admin/flags/${id}`, { excluded }),
+  questClaim: (slug: string) => call<{ badge: string }>("POST", `/v1/me/quests/${encodeURIComponent(slug)}/claim`),
+  article: (slug: string) => call<{ article: Article }>("GET", `/v1/articles/${encodeURIComponent(slug)}`),
+  articleSave: (slug: string, a: Omit<Article, "slug">) => call("PUT", `/v1/admin/articles/${encodeURIComponent(slug)}`, a),
+  articleRemove: (slug: string) => call("DELETE", `/v1/admin/articles/${encodeURIComponent(slug)}`),
+  setSave: (slug: string, s: { name: string; blurb: string; collection: string; endsAt: string | null; pieces: SetPiece[] }) => call<{ empty: string[] }>("PUT", `/v1/admin/sets/${slug}`, s),
+  setRemove: (slug: string) => call("DELETE", `/v1/admin/sets/${slug}`),
+  questSave: (slug: string, q: QuestInput) => call("PUT", `/v1/admin/quests/${slug}`, q),
+  questRemove: (slug: string) => call("DELETE", `/v1/admin/quests/${slug}`),
+  keyRights: (id: number, b: { scopes: string[]; dailyQuota: number }) => call("PUT", `/v1/admin/keys/${id}`, b),
   kycStart: () => call<{ url: string | null }>("POST", "/v1/me/kyc"),
   apply: (a: PropertyApplication) => call<{ id: number }>("POST", "/v1/me/applications", a),
   updateAdd: (slug: string, u: Omit<PropertyUpdate, "id">) => call("POST", `/v1/collections/${encodeURIComponent(slug)}/updates`, u),
