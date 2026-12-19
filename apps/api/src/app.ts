@@ -1,9 +1,11 @@
 import Fastify, { type FastifyInstance } from "fastify";
+import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import { ZodError } from "zod";
 import type { Config } from "./config";
 import type { Database } from "./db/client";
+import { accountRoutes } from "./routes/account";
 import { catalogRoutes } from "./routes/catalog";
 
 export interface AppDeps {
@@ -17,7 +19,8 @@ export async function buildApp({ config, database }: AppDeps): Promise<FastifyIn
     trustProxy: true,
   });
 
-  await app.register(cors, { origin: config.CORS_ORIGINS, credentials: true });
+  await app.register(cookie);
+  await app.register(cors, { origin: config.CORS_ORIGINS, credentials: true, methods: ["GET", "POST", "PUT", "DELETE"] });
   await app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
 
   app.setErrorHandler((err, req, reply) => {
@@ -32,5 +35,6 @@ export async function buildApp({ config, database }: AppDeps): Promise<FastifyIn
 
   app.get("/health", async () => ({ ok: true, db: database.engine }));
   catalogRoutes(app, database.db);
+  accountRoutes(app, database.db, config);
   return app;
 }

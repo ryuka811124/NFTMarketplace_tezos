@@ -16,13 +16,18 @@ const Env = z.object({
     .default("true")
     .transform((v) => v === "true"),
   NODE_ENV: z.string().default("development"),
+  /** Host shown in the sign-in message; must be the site users sign in on. */
+  AUTH_DOMAIN: z.string().default("localhost:3000"),
+  /** Send the session cookie over HTTPS only. Defaults to on in production. */
+  COOKIE_SECURE: z.enum(["true", "false"]).optional(),
 });
 
-export type Config = z.infer<typeof Env> & { tzktUrl: string };
+export type Config = Omit<z.infer<typeof Env>, "COOKIE_SECURE"> & { tzktUrl: string; COOKIE_SECURE: boolean };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = Env.parse(env);
   const tzktUrl =
     parsed.TZKT_URL ?? (parsed.TEZOS_NETWORK === "mainnet" ? "https://api.tzkt.io" : "https://api.shadownet.tzkt.io");
-  return { ...parsed, tzktUrl };
+  const COOKIE_SECURE = parsed.COOKIE_SECURE ? parsed.COOKIE_SECURE === "true" : parsed.NODE_ENV === "production";
+  return { ...parsed, tzktUrl, COOKIE_SECURE };
 }
