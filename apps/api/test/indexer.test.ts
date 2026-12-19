@@ -148,4 +148,26 @@ describe("chain indexer", () => {
     assert.equal(item.item.lastSale, 5);
     assert.equal(item.item.photo, "ipfs://Qm1");
   });
+
+  test("a sale of several editions keeps the rest listed and counts every unit in volume", async () => {
+    const history = {
+      ...HISTORY,
+      head: 116,
+      events: [
+        ...HISTORY.events,
+        event(7, 111, "list", { listing_id: "3", fa2: FA2, token_id: "2", seller: bob, price: "1000000", amount: "4", expiry: null }, 80),
+        event(8, 113, "buy", { listing_id: "3", buyer: alice, amount: "3", price: "1000000" }, 81),
+      ],
+    };
+    assert.equal(await indexOnce(db(), fakeTzkt(history), { marketplace: MARKET }), 114);
+    const [l] = await db().select().from(listings).where(and(eq(listings.marketplace, MARKET), eq(listings.id, 3)));
+    assert.equal(l.amount, 1);
+    assert.equal(l.status, "active");
+    const [sale] = await db().select().from(activity).where(and(eq(activity.contract, FA2), eq(activity.opHash, "oo81")));
+    assert.equal(sale.amount, 3);
+    assert.equal(sale.priceMutez, 1_000_000);
+    await refreshStats(db(), new Date("2026-12-19T12:00:00Z"));
+    const [s] = await db().select().from(collectionStats).where(eq(collectionStats.slug, "real-art"));
+    assert.equal(s.volTotalMutez, 8_000_000);
+  });
 });

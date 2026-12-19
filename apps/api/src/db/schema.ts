@@ -159,7 +159,9 @@ export const activity = pgTable(
     tokenId: tokenId("token_id").notNull(),
     fromAddr: text("from_addr").notNull(),
     toAddr: text("to_addr").notNull(),
+    /** For a sale, the price of one unit; the sale's total is price × amount. */
     priceMutez: mutez("price_mutez"),
+    amount: integer("amount").notNull().default(1),
     /** XTZ/USD at the time, so USD history needs no later lookup. */
     xtzUsd: doublePrecision("xtz_usd"),
   },

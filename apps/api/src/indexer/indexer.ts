@@ -244,6 +244,7 @@ async function applyEvents(
           fromAddr: l.seller,
           toAddr: p.buyer,
           priceMutez: num(p.price),
+          amount: num(p.amount)!,
           xtzUsd: ctx.quotes.get(e.level) ?? null,
         });
         saleOps.add(hash);
@@ -330,9 +331,9 @@ export async function refreshStats(db: Db, now = new Date()) {
     const [row] = rowsOf<{ vol1d: string | null; sales1d: number; volTotal: string | null; owners: number; listed: number; total: number; floor: string | null }>(
       await db.execute(sql`
         SELECT
-          (SELECT sum(price_mutez) FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND ts > ${day}) AS "vol1d",
+          (SELECT sum(price_mutez * amount) FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND ts > ${day}) AS "vol1d",
           (SELECT count(*)::int FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND ts > ${day}) AS "sales1d",
-          (SELECT sum(price_mutez) FROM activity WHERE contract = ${c.contract} AND kind = 'sale') AS "volTotal",
+          (SELECT sum(price_mutez * amount) FROM activity WHERE contract = ${c.contract} AND kind = 'sale') AS "volTotal",
           (SELECT count(DISTINCT owner)::int FROM holdings WHERE contract = ${c.contract} AND amount > 0) AS owners,
           (SELECT count(DISTINCT token_id)::int FROM listings WHERE contract = ${c.contract}
              AND status = 'active' AND (expires_at IS NULL OR expires_at > now())) AS listed,
