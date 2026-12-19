@@ -12,9 +12,12 @@
   },
   "scripts": {
     "dev": "npm run dev -w @terrastra/web",
+    "dev:api": "npm run dev -w @terrastra/api",
+    "indexer": "npm run indexer -w @terrastra/api",
     "build": "npm run build --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "npm test --workspaces --if-present"
+    "test": "npm test --workspaces --if-present",
+    "test:contracts": "python3 contracts/test_marketplace.py"
   },
   "devDependencies": {
     "@types/node": "^22",
