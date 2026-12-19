@@ -11,6 +11,8 @@
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
     "db:reset": "tsx --env-file-if-exists=.env src/db/reset.ts",
     "indexer": "tsx --env-file-if-exists=.env src/indexer/main.ts",
+    "deploy": "tsx scripts/deploy.ts",
+    "deploy:check": "tsx scripts/deploy.ts --check",
     "indexer:smoke": "tsx scripts/indexer-smoke.ts",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts"
@@ -29,6 +31,7 @@
   },
   "devDependencies": {
     "@taquito/signer": "^25.2.0",
+    "@taquito/taquito": "^25.2.0",
     "@types/pg": "^8.15.0",
     "drizzle-kit": "^0.31.11"
   }

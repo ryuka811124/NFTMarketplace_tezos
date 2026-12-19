@@ -34,7 +34,7 @@ next start fills a new one.
 | `apps/web` | The Next.js front end, with wallet connection through Beacon and sign-in to the API. |
 | `apps/api` | The Fastify API on PostgreSQL (Drizzle ORM): catalogue, search, activity, wallet sign-in, profiles, watchlists and likes, plus the TzKT indexer. |
 | `packages/shared` | Types, formatting helpers and the sign-in message encoding, shared by the web app and the API. |
-| `contracts` | The SmartPy marketplace contract, its scenarios and the build for origination. |
+| `contracts` | The SmartPy contracts (marketplace, collections, drops, verification registry, property units, rent, multisig), their scenarios and the build for origination. |
 
 ---
 

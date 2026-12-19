@@ -17,7 +17,7 @@
     "build": "npm run build --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
-    "test:contracts": "python3 contracts/test_marketplace.py"
+    "test:contracts": "python3 contracts/test_all.py"
   },
   "devDependencies": {
     "@types/node": "^22",
