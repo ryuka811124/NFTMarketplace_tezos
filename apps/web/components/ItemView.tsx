@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Bell, Building2, Check, Clock, FileText, Gamepad2, Heart, Maximize2, Plus, Send, Share2, ShieldCheck, Tag, Users, X } from "lucide-react";
+import { ReportButton } from "@/components/Trust";
 import Artwork from "@/components/Artwork";
 import CollectionLogo from "@/components/CollectionLogo";
 import ActivityTable from "@/components/ActivityTable";
@@ -156,6 +157,7 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
             >
               <Share2 className="w-4 h-4" /> Share
             </button>
+            <ReportButton target={{ slug, tokenId: it.id }} name={it.name} />
           </div>
 
           {detail.token.description && <p className="mt-4 text-sm text-muted leading-relaxed whitespace-pre-line">{detail.token.description}</p>}

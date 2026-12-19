@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Bell, Mail, MonitorSmartphone, Send, Trash2 } from "lucide-react";
 import { ProfilePicture } from "@/components/ProfilePicture";
-import { Empty, Tez } from "@/components/ui";
+import { MyCases, VerifyButton } from "@/components/Trust";
+import { Empty, Tez, Verified } from "@/components/ui";
 import { api, type Alert, type Channels, type Me } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
 import { pushIsOn, pushOff, pushOn, pushSupported } from "@/lib/push";
@@ -68,6 +69,7 @@ function Settings() {
           <ProfileForm />
           <Notifications />
           <Alerts />
+          <Trust />
           <p className="text-sm text-muted">
             Building on Terrastra? API keys and webhooks are on the <Link href="/developers" className="text-brand">developers page</Link>.
           </p>
@@ -78,6 +80,24 @@ function Settings() {
         </div>
       )}
     </div>
+  );
+}
+
+function Trust() {
+  const { data } = useApi<Me>("/v1/me");
+  if (!data) return null;
+  return (
+    <section className="panel p-6">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div>
+          <h2 className="font-semibold text-lg">Badge, requests and reports</h2>
+          <p className="text-sm text-muted">A badge shows that our team checked who you are.</p>
+        </div>
+        {data.profile.verified ? <span className="inline-flex items-center gap-1.5 text-sm"><Verified /> Verified</span> : <VerifyButton name="your account" button />}
+      </div>
+      <MyCases />
+      {data.admin && <Link href="/admin" className="btn btn-soft mt-5">Open the admin page</Link>}
+    </section>
   );
 }
 

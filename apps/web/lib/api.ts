@@ -200,12 +200,71 @@ export interface Profile {
   bio: string | null;
   avatarUrl: string | null;
   links: { website?: string; x?: string; instagram?: string };
+  /** Our team checked who this is. */
+  verified: boolean;
+}
+
+/* ------------------------------------------------------------ Moderation */
+
+export type Target = { address: string } | { slug: string; tokenId?: number };
+export type ModAction = "verify" | "unverify" | "delist" | "hide" | "restore" | "block_file" | "unblock_file" | "ban" | "unban";
+
+export interface Reputation {
+  verified: boolean;
+  verifiedCollections: number;
+  firstSeen: string | null;
+  activeHereSince: string | null;
+  sold: number;
+  bought: number;
+  partners: number;
+  created: number;
+  excludedSales: number;
+  upheldReports: number;
+  blocked: boolean;
+}
+
+export interface MyCase {
+  id: number;
+  kind: "report" | "verify";
+  target: { slug?: string; tokenId?: number; address?: string };
+  reason: string;
+  status: "open" | "upheld" | "rejected";
+  note: string | null;
+  at: string;
+}
+
+export interface AdminCase extends Omit<MyCase, "at"> {
+  openedBy: string;
+  details: string;
+  links: string[];
+  createdAt: string;
+  closedBy: string | null;
+  /** Other open cases about the same thing. */
+  others: number;
+  about: { name: string; href: string; creator?: string } | null;
+}
+
+export interface FlaggedSale {
+  id: number;
+  at: string;
+  slug: string;
+  tokenId: number;
+  name: string;
+  from: string;
+  to: string;
+  price: number;
+  amount: number;
+  flag: string;
+  excluded: boolean;
+  reviewedBy: string | null;
 }
 
 export interface Me {
   profile: Profile;
   watchlist: string[];
   likes: string[];
+  /** May open /admin. */
+  admin: boolean;
 }
 
 export const api = {
@@ -214,12 +273,17 @@ export const api = {
     call<{ address: string; expiresAt: string }>("POST", "/v1/auth/verify", b),
   logout: () => call<{ ok: true }>("POST", "/v1/auth/logout"),
   me: () => call<Me>("GET", "/v1/me"),
-  saveProfile: (p: Partial<Omit<Profile, "address">>) => call<{ profile: Profile }>("PUT", "/v1/me/profile", p),
+  saveProfile: (p: Partial<Omit<Profile, "address" | "verified">>) => call<{ profile: Profile }>("PUT", "/v1/me/profile", p),
   watch: (slug: string, on: boolean) => call<{ ok: true }>(on ? "PUT" : "DELETE", `/v1/me/watchlist/${encodeURIComponent(slug)}`),
   like: (key: string, on: boolean) => {
     const [slug, id] = key.split(":");
     return call<{ likes: number }>(on ? "PUT" : "DELETE", `/v1/me/likes/${encodeURIComponent(slug)}/${Number(id)}`);
   },
+  report: (r: { target: Target; reason: string; details: string; links: string[] }) => call<{ id: number }>("POST", "/v1/reports", r),
+  askVerified: (r: { slug?: string; details: string; links: string[] }) => call<{ id: number }>("POST", "/v1/me/verification", r),
+  adminClose: (id: number, b: { decision: "upheld" | "rejected"; actions: ModAction[]; note: string }) => call<{ closed: number }>("POST", `/v1/admin/cases/${id}`, b),
+  adminAct: (action: ModAction, target: Target, note: string) => call("POST", "/v1/admin/actions", { action, target, note }),
+  adminFlag: (id: number, excluded: boolean) => call("POST", `/v1/admin/flags/${id}`, { excluded }),
   markRead: (ids?: number[]) => call<{ unread: number }>("POST", "/v1/me/notifications/read", ids ? { ids } : {}),
   mute: (muted: string[]) => call<{ muted: string[] }>("PUT", "/v1/me/channels", { muted }),
   emailSet: (email: string) => call<{ pending: string }>("PUT", "/v1/me/email", { email }),

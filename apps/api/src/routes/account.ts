@@ -15,6 +15,7 @@ import {
 import type { Config } from "../config";
 import type { Db } from "../db/client";
 import { authNonces, collections, likes, profiles, sessions, tokens, watchlist } from "../db/schema";
+import { isBlocked } from "../moderation";
 import { address } from "./catalog";
 
 /** Sign-in also checks the address checksum; read routes accept demo addresses. */
@@ -46,6 +47,7 @@ const publicProfile = (address: string, p?: typeof profiles.$inferSelect) => ({
   bio: p?.bio ?? null,
   avatarUrl: p?.avatarUrl ?? null,
   links: p?.links ?? {},
+  verified: p?.verifiedAt != null,
 });
 
 /** For routes that need a signed-in wallet. */
@@ -109,6 +111,8 @@ export function accountRoutes(app: FastifyInstance, db: Db, config: Config) {
     const result = verifySignIn({ address: body.address, publicKey: body.publicKey, signature: body.signature, message: challenge.message });
     if (!result.ok) return reply.code(401).send({ error: result.reason });
 
+    if (await isBlocked(db, body.address)) return reply.code(403).send({ error: "This address may not use Terrastra." });
+
     const token = newSessionToken();
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
     await db.insert(sessions).values({
@@ -146,6 +150,7 @@ export function accountRoutes(app: FastifyInstance, db: Db, config: Config) {
       profile: publicProfile(me, profile),
       watchlist: watched.map((w) => w.slug),
       likes: liked.map((l) => `${l.slug}:${l.tokenId}`),
+      admin: config.ADMIN_ADDRESSES.includes(me),
     };
   });
 

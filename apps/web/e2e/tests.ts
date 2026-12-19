@@ -9,6 +9,8 @@ export interface Run {
   wallet: string;
   /** What was put on the stand-in IPFS node, by CID. */
   ipfs: Map<string, Buffer>;
+  /** An extra picture, when the run was asked for pictures. */
+  snap: (name: string) => Promise<void>;
 }
 
 interface Sent {
@@ -205,6 +207,8 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     await r.page.getByText("Profile saved").waitFor();
     await r.page.goto(`${r.base}/profile/${r.wallet}`);
     await r.page.getByRole("heading", { name: "Test collector" }).waitFor();
+    await r.page.getByText("Traded with").waitFor();
+    await r.snap("public-profile");
 
     // The floor is under the alert's price already, so it speaks at once.
     await r.page.goto(`${r.base}/collection/azure-cove`);
@@ -240,6 +244,36 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     assert.match(file.suggestedFilename(), /^terrastra-tz.+\.csv$/);
     const shown = await (await fetch(`${r.api}/v1/accounts/${r.wallet}/portfolio`)).json();
     assert.equal(shown.positions.find((p: { tokenId: number }) => p.tokenId === 1).cost, 10);
+  },
+
+  "report an item, hide it, and show it again": async (r) => {
+    const item = (await (await fetch(`${r.api}/v1/collections/azure-cove/items?limit=1&sort=id`)).json()).items[0];
+    const url = `${r.base}/item/azure-cove/${item.id}`;
+    await connect(r, `/item/azure-cove/${item.id}`);
+    await r.page.getByRole("button", { name: "Report" }).click();
+    await r.page.getByRole("button", { name: "Copyright claim" }).click();
+    await r.page.getByLabel("Details").fill("This photo is mine.");
+    await r.page.getByRole("button", { name: "Send", exact: true }).click();
+    await r.page.getByText("Report sent").waitFor();
+
+    await r.page.goto(`${r.base}/settings`);
+    await r.page.getByText("Waiting for our team").waitFor();
+    await r.page.getByRole("link", { name: "Open the admin page" }).click();
+    await r.page.getByText("This photo is mine.").waitFor();
+    await r.page.getByRole("button", { name: "Hide everywhere" }).click();
+    await r.snap("admin-queue");
+    await r.page.getByRole("button", { name: "Uphold" }).click();
+    await r.page.getByText("Nothing is waiting").waitFor();
+    assert.equal((await r.page.goto(url))?.status(), 404);
+
+    await r.page.goto(`${r.base}/admin`);
+    await r.page.getByRole("button", { name: "Act on something" }).click();
+    await r.page.getByLabel(/^Link to an item/).fill(url);
+    await r.page.getByLabel("Reason, for the log").fill("The claim was withdrawn");
+    await r.page.getByRole("button", { name: "Show and sell again" }).click();
+    await r.page.getByRole("button", { name: "Decisions" }).click();
+    await r.page.getByText("The claim was withdrawn").waitFor();
+    assert.equal((await fetch(`${r.api}/v1/items/azure-cove/${item.id}`)).status, 200);
   },
 
   "developer keys work, and are shown once": async (r) => {

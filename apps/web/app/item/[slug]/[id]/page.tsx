@@ -8,7 +8,7 @@ type Props = { params: Promise<{ slug: string; id: string }> };
 
 const load = async ({ params }: Props) => {
   const { slug, id } = await params;
-  return apiGet<ItemDetail>(`/v1/items/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`, 5);
+  return apiGet<ItemDetail>(`/v1/items/${encodeURIComponent(slug)}/${encodeURIComponent(id)}`);
 };
 
 export async function generateMetadata(props: Props): Promise<Metadata> {

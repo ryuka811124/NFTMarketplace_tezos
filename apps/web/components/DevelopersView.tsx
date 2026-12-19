@@ -20,6 +20,7 @@ const READS: [string, string][] = [
   ["/v1/activity", "Sales, listings, offers, transfers and mints. Filter with collection and kind; page with before."],
   ["/v1/accounts/:address/items", "What an address holds. by=creator for what it made."],
   ["/v1/accounts/:address/activity", "What an address did."],
+  ["/v1/accounts/:address/reputation", "Badges, wallet age, completed trades and upheld reports."],
   ["/v1/accounts/:address/portfolio", "Value, cost and gains. Add /history for daily values."],
   ["/v1/accounts/:address/tax.csv?year=", "A year of purchases, sales, transfers and rent as a spreadsheet."],
   ["/v1/drops", "Live and coming drops."],

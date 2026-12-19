@@ -35,7 +35,7 @@ export async function salePoints(db: Db, slug: string, days: number) {
     await db.execute(sql`
       SELECT a.ts, a.price_mutez AS price, a.token_id AS "tokenId", t.name
       FROM activity a JOIN collections c ON c.contract = a.contract LEFT JOIN tokens t ON t.contract = a.contract AND t.token_id = a.token_id
-      WHERE c.slug = ${slug} AND a.kind = 'sale' AND a.price_mutez IS NOT NULL AND a.ts > now() - ${days} * interval '1 day'
+      WHERE c.slug = ${slug} AND a.kind = 'sale' AND NOT a.excluded AND a.price_mutez IS NOT NULL AND a.ts > now() - ${days} * interval '1 day'
       ORDER BY a.ts DESC LIMIT 500`),
   )
     .map((r) => ({ at: new Date(r.ts).toISOString(), price: Number(r.price) / 1e6, id: Number(r.tokenId), name: r.name ?? `#${r.tokenId}` }))
@@ -106,7 +106,7 @@ export async function portfolio(db: Db, address: string, feeBps: number) {
       .execute(
         sql`
         SELECT c.slug, c.contract, h.token_id AS "tokenId", t.name, h.amount,
-               (SELECT min(l.price_mutez) FROM listings l WHERE l.contract = h.contract AND l.status = 'active' AND (l.expires_at IS NULL OR l.expires_at > now())) AS floor
+               (SELECT min(l.price_mutez) FROM live_listings l WHERE l.contract = h.contract) AS floor
         FROM holdings h JOIN collections c ON c.contract = h.contract JOIN tokens t ON t.contract = h.contract AND t.token_id = h.token_id
         WHERE h.owner = ${address} AND h.amount > 0 ORDER BY c.slug, h.token_id`,
       )

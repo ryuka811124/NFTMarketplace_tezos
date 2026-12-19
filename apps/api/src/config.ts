@@ -58,6 +58,17 @@ const Env = z.object({
   VAPID_PRIVATE_KEY: optional,
   /** Let webhooks reach private addresses. For tests only. */
   WEBHOOKS_ALLOW_PRIVATE: z.string().default("false").transform((v) => v === "true"),
+  /** Wallets that may open /admin: verify, hide, ban. */
+  ADMIN_ADDRESSES: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean))
+    .refine((list) => list.every((a) => /^tz[1-4][1-9A-HJ-NP-Za-km-z]{33}$/.test(a)), "must be tz addresses, separated by commas"),
+  /** Lists whose Tezos addresses are blocked, read once a day. Empty switches it off. */
+  SANCTIONS_URLS: z
+    .string()
+    .default("https://www.treasury.gov/ofac/downloads/sdn.csv,https://www.treasury.gov/ofac/downloads/sdn_comments.csv")
+    .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean)),
   API_KEY_DAILY_QUOTA: z.coerce.number().int().positive().default(50_000),
   /** Where uploads and resized images are kept, unless an S3 bucket is set. */
   MEDIA_DIR: z.string().default(".data/media"),

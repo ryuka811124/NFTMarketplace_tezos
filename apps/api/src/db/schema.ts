@@ -4,7 +4,7 @@
 
 import type { JobKind } from "../jobs";
 import type { Pin } from "../media/pin";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import {
   bigint,
   bigserial,
@@ -15,6 +15,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  pgView,
   primaryKey,
   text,
   timestamp,
@@ -38,6 +39,13 @@ export interface CollectionDisplay {
   game?: GameInfo;
 }
 
+/**
+ * What our team decided about a collection or an item. "delisted": shown, but
+ * not for sale here. "hidden": not shown at all.
+ */
+export type Moderation = "ok" | "delisted" | "hidden";
+const moderation = () => text("moderation").$type<Moderation>().notNull().default("ok");
+
 export const collections = pgTable("collections", {
   slug: text("slug").primaryKey(),
   contract: text("contract").notNull().unique(),
@@ -52,6 +60,7 @@ export const collections = pgTable("collections", {
   display: jsonb("display").$type<CollectionDisplay>().notNull(),
   /** Followed by the chain indexer. Demo collections are not. */
   indexed: boolean("indexed").notNull().default(false),
+  moderation: moderation(),
   createdAt: createdAt(),
 });
 
@@ -114,6 +123,7 @@ export const tokens = pgTable(
     frozen: boolean("frozen").notNull().default(false),
     likes: integer("likes").notNull().default(0),
     lastSaleMutez: mutez("last_sale_mutez"),
+    moderation: moderation(),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.contract, t.tokenId] })],
@@ -177,6 +187,8 @@ export const offers = pgTable(
   ],
 );
 
+export type SaleFlag = "self_trade" | "round_trip" | "same_wallets" | "same_funder" | "far_above_floor";
+
 export const activity = pgTable(
   "activity",
   {
@@ -194,6 +206,12 @@ export const activity = pgTable(
     amount: integer("amount").notNull().default(1),
     /** XTZ/USD at the time, so USD history needs no later lookup. */
     xtzUsd: doublePrecision("xtz_usd"),
+    /** Why a sale looks like wash trading (src/wash.ts). */
+    flag: text("flag").$type<SaleFlag>(),
+    /** Left out of volume, sales counts and rankings. */
+    excluded: boolean("excluded").notNull().default(false),
+    /** The admin who decided; the detector then leaves the sale alone. */
+    reviewedBy: text("reviewed_by"),
   },
   (t) => [index("activity_contract_ts_idx").on(t.contract, t.ts), index("activity_ts_idx").on(t.ts)],
 );
@@ -327,6 +345,8 @@ export const profiles = pgTable("profiles", {
   bio: text("bio"),
   avatarUrl: text("avatar_url"),
   links: jsonb("links").$type<ProfileLinks>().notNull().default(sql`'{}'::jsonb`),
+  /** Set after our team checked who this is. */
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -349,6 +369,84 @@ export const likes = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.address, t.contract, t.tokenId] })],
+);
+
+/* ------------------------------------------------------------- Moderation */
+
+/** Addresses that may not use the site: banned by us, or on a sanctions list. */
+export const blockedAddresses = pgTable("blocked_addresses", {
+  address: text("address").primaryKey(),
+  source: text("source").$type<"admin" | "sanctions">().notNull(),
+  reason: text("reason").notNull().default(""),
+  by: text("by"),
+  createdAt: createdAt(),
+});
+
+export interface CaseTarget {
+  slug?: string;
+  tokenId?: number;
+  address?: string;
+}
+
+/** Work for our team: reports, and requests for a verified badge. */
+export const cases = pgTable(
+  "cases",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kind: text("kind").$type<"report" | "verify">().notNull(),
+    openedBy: text("opened_by").notNull(),
+    target: jsonb("target").$type<CaseTarget>().notNull(),
+    /** The target in one string, so that nobody opens the same case twice. */
+    targetKey: text("target_key").notNull(),
+    reason: text("reason").notNull(),
+    details: text("details").notNull().default(""),
+    links: jsonb("links").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    status: text("status").$type<"open" | "upheld" | "rejected">().notNull().default("open"),
+    note: text("note"),
+    closedBy: text("closed_by"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("cases_open_once_idx").on(t.kind, t.openedBy, t.targetKey).where(sql`status = 'open'`),
+    index("cases_queue_idx").on(t.status, t.kind, t.id),
+    index("cases_target_idx").on(t.targetKey),
+  ],
+);
+
+/** Every decision by an admin. Never changed or deleted. */
+export const adminLog = pgTable("admin_log", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  admin: text("admin").notNull(),
+  action: text("action").notNull(),
+  target: text("target").notNull(),
+  note: text("note").notNull().default(""),
+  createdAt: createdAt(),
+});
+
+/** What the chain says about a wallet's beginnings. */
+export const wallets = pgTable("wallets", {
+  address: text("address").primaryKey(),
+  firstSeen: timestamp("first_seen", { withTimezone: true }),
+  /** Who sent it tez first. */
+  funder: text("funder"),
+  /** The funder is a service many people use, such as an exchange. */
+  funderShared: boolean("funder_shared").notNull().default(false),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+const allowed = (contract: SQL, tokenId: SQL, who: SQL) => sql`status = 'active' AND (expires_at IS NULL OR expires_at > now())
+  AND NOT EXISTS (SELECT 1 FROM blocked_addresses b WHERE b.address = ${who})
+  AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.contract = ${contract} AND c.moderation <> 'ok')
+  AND NOT EXISTS (SELECT 1 FROM tokens t WHERE t.contract = ${contract} AND t.token_id = ${tokenId} AND t.moderation <> 'ok')`;
+
+/** Listings a visitor may buy. Read this, not the table, for anything shown as for sale. */
+export const liveListings = pgView("live_listings").as((qb) =>
+  qb.select().from(listings).where(allowed(sql.raw("listings.contract"), sql.raw("listings.token_id"), sql.raw("listings.seller"))),
+);
+/** Offers a holder may accept. */
+export const liveOffers = pgView("live_offers").as((qb) =>
+  qb.select().from(offers).where(allowed(sql.raw("offers.contract"), sql.raw("offers.token_id"), sql.raw("offers.bidder"))),
 );
 
 /* ---------------------------------------------------------------- Indexer */

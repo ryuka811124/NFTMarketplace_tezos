@@ -73,6 +73,8 @@ async function main() {
       TZKT_URL: `http://localhost:${PORT.rpc}/tzkt`,
       INDEXER_POLL_MS: "3600000",
       RATES_ENABLED: "false",
+      SANCTIONS_URLS: "",
+      ADMIN_ADDRESSES: wallet,
       TEZOS_NETWORK: "shadownet",
       INDEXER_MARKETPLACE: CONTRACTS.market,
       STUDIO_CONTRACT: CONTRACTS.studio,
@@ -96,7 +98,7 @@ async function main() {
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       try {
-        await test({ page, base, api, wallet, ipfs: node.files });
+        await test({ page, base, api, wallet, ipfs: node.files, snap: async (n) => void (shots && (await page.screenshot({ path: join(shots, `${n}.png`), fullPage: true }))) });
         if (errors.length) throw new Error(`page errors: ${errors.join("; ").slice(0, 500)}`);
         if (shots) await page.screenshot({ path: join(shots, `${name.replace(/\W+/g, "-")}.png`), fullPage: true });
         console.log(`ok   ${name}`);

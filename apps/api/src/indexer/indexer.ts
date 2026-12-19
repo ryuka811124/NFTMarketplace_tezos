@@ -250,15 +250,13 @@ export async function refreshStats(db: Db, now = new Date()) {
     const [row] = rowsOf<{ vol1d: string | null; sales1d: number; volTotal: string | null; owners: number; listed: number; total: number; floor: string | null }>(
       await db.execute(sql`
         SELECT
-          (SELECT sum(price_mutez * amount) FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND ts > ${day}) AS "vol1d",
-          (SELECT count(*)::int FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND ts > ${day}) AS "sales1d",
-          (SELECT sum(price_mutez * amount) FROM activity WHERE contract = ${c.contract} AND kind = 'sale') AS "volTotal",
+          (SELECT sum(price_mutez * amount) FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND NOT excluded AND ts > ${day}) AS "vol1d",
+          (SELECT count(*)::int FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND NOT excluded AND ts > ${day}) AS "sales1d",
+          (SELECT sum(price_mutez * amount) FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND NOT excluded) AS "volTotal",
           (SELECT count(DISTINCT owner)::int FROM holdings WHERE contract = ${c.contract} AND amount > 0) AS owners,
-          (SELECT count(DISTINCT token_id)::int FROM listings WHERE contract = ${c.contract}
-             AND status = 'active' AND (expires_at IS NULL OR expires_at > now())) AS listed,
+          (SELECT count(DISTINCT token_id)::int FROM live_listings WHERE contract = ${c.contract}) AS listed,
           (SELECT count(*)::int FROM tokens WHERE contract = ${c.contract}) AS total,
-          (SELECT min(price_mutez) FROM listings WHERE contract = ${c.contract}
-             AND status = 'active' AND (expires_at IS NULL OR expires_at > now())) AS floor`),
+          (SELECT min(price_mutez) FROM live_listings WHERE contract = ${c.contract}) AS floor`),
     );
     const [prev] = rowsOf<{ spark: number[] | null; updatedAt: string | Date | null }>(
       await db.execute(sql`SELECT spark, updated_at AS "updatedAt" FROM collection_stats WHERE slug = ${c.slug}`),
@@ -293,7 +291,7 @@ export async function refreshStats(db: Db, now = new Date()) {
     await db.execute(sql`
       INSERT INTO collection_stats_daily (slug, day, floor_mutez, vol_mutez, sales, owners, listed_pct)
       SELECT ${c.slug}, ${today}::date, ${row.floor}::bigint, coalesce(sum(price_mutez * amount), 0), count(*)::int, ${row.owners}::int, ${values.listedPct}::float8
-      FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND (ts AT TIME ZONE 'utc')::date = ${today}::date
+      FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND NOT excluded AND (ts AT TIME ZONE 'utc')::date = ${today}::date
       ON CONFLICT (slug, day) DO UPDATE SET floor_mutez = excluded.floor_mutez, vol_mutez = excluded.vol_mutez,
         sales = excluded.sales, owners = excluded.owners, listed_pct = excluded.listed_pct`);
   }

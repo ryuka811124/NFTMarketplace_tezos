@@ -141,6 +141,8 @@ export interface Activity {
   price: number | null;
   from: string;
   to: string;
+  /** A sale that looks like wash trading: not part of volume. */
+  excluded?: true;
   agoMin: number;
 }
 

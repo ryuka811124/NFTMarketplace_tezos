@@ -5,7 +5,8 @@ import { Copy, Globe } from "lucide-react";
 import ActivityTable from "@/components/ActivityTable";
 import { CollectionCard, ItemCard } from "@/components/Cards";
 import { ProfilePicture } from "@/components/ProfilePicture";
-import { CardSkeletons, Empty } from "@/components/ui";
+import { ReportButton, ReputationPanel } from "@/components/Trust";
+import { CardSkeletons, Empty, Verified } from "@/components/ui";
 import type { Profile } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
 import { shortAddr } from "@/lib/data";
@@ -36,7 +37,7 @@ export default function AccountView({ profile }: { profile: Profile }) {
         <div className="flex items-end gap-5">
           <ProfilePicture address={address} url={profile.avatarUrl} size={120} className="ring-4! ring-bg! shadow-2xl" />
           <div className="pb-2 min-w-0">
-            <h1 className="display text-3xl sm:text-4xl font-bold truncate">{name}</h1>
+            <h1 className="display text-3xl sm:text-4xl font-bold flex items-center gap-2"><span className="truncate">{name}</span> {profile.verified && <Verified className="w-6 h-6" />}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px] text-muted">
               <button
                 className="inline-flex items-center gap-1 hover:text-fg num"
@@ -52,10 +53,12 @@ export default function AccountView({ profile }: { profile: Profile }) {
                   <Globe className="w-3.5 h-3.5" /> {new URL(profile.links.website).hostname}
                 </a>
               )}
+              {store.wallet?.address !== address && <ReportButton target={{ address }} name={name} />}
             </div>
           </div>
         </div>
         {profile.bio && <p className="mt-5 max-w-2xl text-muted">{profile.bio}</p>}
+        <ReputationPanel address={address} />
 
         <div className="mt-8 flex gap-6 border-b border-line overflow-x-auto no-scrollbar">
           {(["collected", "collections", "activity"] as Tab[]).map((t) => (

@@ -7,11 +7,6 @@ import { rowsOf, type Db } from "./db/client";
 import { tokens, type CollectionDisplay, type TokenTrait } from "./db/schema";
 
 const tez = (mutez: number | string | null | undefined) => (mutez == null ? null : Number(mutez) / 1_000_000);
-/** Open listings and offers: active and not expired. */
-const active = (alias?: string) => {
-  const a = alias ? `${alias}.` : "";
-  return sql.raw(`${a}status = 'active' AND (${a}expires_at IS NULL OR ${a}expires_at > now())`);
-};
 const likePattern = (q: string) => `%${q.replace(/[%_\\]/g, (m) => "\\" + m)}%`;
 
 /* ------------------------------------------------------------ Collections */
@@ -53,9 +48,9 @@ const collectionSelect = sql`
          c.description, c.supply, c.royalty_pct AS "royaltyPct", c.display, c.indexed,
          s.floor_change_pct AS "floorChangePct", s.vol_1d_mutez AS "vol1dMutez", s.vol_total_mutez AS "volTotalMutez",
          s.sales_1d AS "sales1d", s.owners, s.listed_pct AS "listedPct", s.spark,
-         (SELECT min(l.price_mutez) FROM listings l WHERE l.contract = c.contract AND ${active("l")}) AS "floorMutez",
-         (SELECT max(o.price_mutez) FROM offers o
-            WHERE o.contract = c.contract AND o.kind = 'collection' AND ${active("o")}) AS "topOfferMutez",
+         (SELECT min(l.price_mutez) FROM live_listings l WHERE l.contract = c.contract) AS "floorMutez",
+         (SELECT max(o.price_mutez) FROM live_offers o
+            WHERE o.contract = c.contract AND o.kind = 'collection') AS "topOfferMutez",
          h.vol AS "vol1hMutez", h.sales AS "sales1h",
          d.vol7 AS "vol7dMutez", d.sales7 AS "sales7d", d.vol30 AS "vol30dMutez", d.sales30 AS "sales30d",
          d.floor7 AS "floor7dMutez", d.floor30 AS "floor30dMutez"
@@ -63,7 +58,7 @@ const collectionSelect = sql`
   LEFT JOIN collection_stats s ON s.slug = c.slug
   LEFT JOIN LATERAL (
     SELECT sum(a.price_mutez * a.amount) AS vol, count(*)::int AS sales FROM activity a
-    WHERE a.contract = c.contract AND a.kind = 'sale' AND a.ts > now() - interval '1 hour'
+    WHERE a.contract = c.contract AND a.kind = 'sale' AND NOT a.excluded AND a.ts > now() - interval '1 hour'
   ) h ON true
   LEFT JOIN LATERAL (
     SELECT sum(x.vol_mutez) FILTER (WHERE x.day > utc.today - 7) AS vol7,
@@ -123,17 +118,17 @@ export async function listCollections(
   db: Db,
   f: { category?: Collection["category"]; verified?: boolean; slugs?: string[] } = {},
 ): Promise<Collection[]> {
-  const where: SQL[] = [];
+  const where: SQL[] = [sql`c.moderation <> 'hidden'`];
   if (f.category) where.push(sql`c.category = ${f.category}`);
   if (f.verified) where.push(sql`c.verified`);
   if (f.slugs?.length) where.push(sql`c.slug IN (${sql.join(f.slugs.map((s) => sql`${s}`), sql`, `)})`);
-  const q = sql`${collectionSelect} ${where.length ? sql`WHERE ${sql.join(where, sql` AND `)}` : sql``}
+  const q = sql`${collectionSelect} WHERE ${sql.join(where, sql` AND `)}
     ORDER BY s.vol_1d_mutez DESC NULLS LAST, c.slug`;
   return rowsOf<CollectionRow>(await db.execute(q)).map(toCollection);
 }
 
 export async function getCollection(db: Db, slug: string): Promise<Collection | undefined> {
-  const [row] = rowsOf<CollectionRow>(await db.execute(sql`${collectionSelect} WHERE c.slug = ${slug}`));
+  const [row] = rowsOf<CollectionRow>(await db.execute(sql`${collectionSelect} WHERE c.slug = ${slug} AND c.moderation <> 'hidden'`));
   return row && toCollection(row);
 }
 
@@ -169,8 +164,8 @@ const itemView = sql`
            t.likes, t.last_sale_mutez AS "lastSaleMutez", c.supply, c.category,
            best.price_mutez AS "priceMutez", best.expires_at AS "listingExpiresAt",
            best.marketplace, best.id AS "listingId", best.seller, best.amount AS "listingAmount",
-           (SELECT max(o.price_mutez) FROM offers o
-              WHERE o.contract = t.contract AND ${active("o")}
+           (SELECT max(o.price_mutez) FROM live_offers o
+              WHERE o.contract = t.contract
                 AND (o.token_id = t.token_id OR (o.kind = 'trait' AND o.token_ids @> to_jsonb(t.token_id))))
              AS "topOfferMutez",
            (SELECT h.owner FROM holdings h
@@ -179,12 +174,13 @@ const itemView = sql`
     FROM tokens t
     JOIN collections c ON c.contract = t.contract
     LEFT JOIN LATERAL (
-      SELECT l.price_mutez, l.expires_at, l.marketplace, l.id, l.seller, l.amount FROM listings l
-      WHERE l.contract = t.contract AND l.token_id = t.token_id AND ${active("l")}
+      SELECT l.price_mutez, l.expires_at, l.marketplace, l.id, l.seller, l.amount FROM live_listings l
+      WHERE l.contract = t.contract AND l.token_id = t.token_id
       ORDER BY l.price_mutez ASC LIMIT 1
     ) best ON true
     -- Leave out burned tokens, and tokens waiting for their drop.
-    WHERE NOT c.indexed OR EXISTS (SELECT 1 FROM holdings h WHERE h.contract = t.contract AND h.token_id = t.token_id AND h.amount > 0)
+    WHERE c.moderation <> 'hidden' AND t.moderation <> 'hidden'
+      AND (NOT c.indexed OR EXISTS (SELECT 1 FROM holdings h WHERE h.contract = t.contract AND h.token_id = t.token_id AND h.amount > 0))
   )`;
 
 function toItem(r: ItemRow, now = Date.now()): Item {
@@ -291,13 +287,13 @@ export async function getItem(db: Db, slug: string, id: number) {
   if (!row) return undefined;
   const [listingRows, offerRows, history, holderRows, [token]] = await Promise.all([
     db.execute(sql`SELECT marketplace, id, seller, price_mutez AS "priceMutez", amount, expires_at AS "expiresAt"
-      FROM listings WHERE contract = ${row.contract} AND token_id = ${id} AND ${active()} ORDER BY price_mutez`),
+      FROM live_listings WHERE contract = ${row.contract} AND token_id = ${id} ORDER BY price_mutez`),
     db.execute(sql`SELECT marketplace, id, bidder, kind, criteria, price_mutez AS "priceMutez", expires_at AS "expiresAt"
-      FROM offers WHERE contract = ${row.contract} AND ${active()}
+      FROM live_offers WHERE contract = ${row.contract}
         AND (token_id = ${id} OR kind = 'collection' OR (kind = 'trait' AND token_ids @> to_jsonb(${id}::bigint)))
       ORDER BY price_mutez DESC LIMIT 50`),
     db.execute(sql`SELECT ts, price_mutez AS "priceMutez" FROM activity
-      WHERE contract = ${row.contract} AND token_id = ${id} AND kind = 'sale' ORDER BY ts`),
+      WHERE contract = ${row.contract} AND token_id = ${id} AND kind = 'sale' AND NOT excluded ORDER BY ts`),
     db.execute(sql`SELECT owner, amount FROM holdings WHERE contract = ${row.contract} AND token_id = ${id} AND amount > 0
       ORDER BY amount DESC, owner LIMIT 50`),
     db.select().from(tokens).where(and(eq(tokens.contract, row.contract), eq(tokens.tokenId, id))),
@@ -368,7 +364,7 @@ export async function listActivity(
   db: Db,
   f: { slug?: string; kinds?: Activity["kind"][]; address?: string; contract?: string; tokenId?: number; limit?: number; before?: number; after?: number } = {},
 ): Promise<{ activity: Activity[]; nextBefore: number | null }> {
-  const where: SQL[] = [];
+  const where: SQL[] = [sql`c.moderation <> 'hidden' AND t.moderation IS DISTINCT FROM 'hidden'`];
   if (f.slug) where.push(sql`c.slug = ${f.slug}`);
   if (f.kinds?.length) where.push(sql`a.kind IN (${sql.join(f.kinds.map((k) => sql`${k}`), sql`, `)})`);
   if (f.address) where.push(sql`(a.from_addr = ${f.address} OR a.to_addr = ${f.address})`);
@@ -377,15 +373,15 @@ export async function listActivity(
   if (f.before) where.push(sql`a.id < ${f.before}`);
   if (f.after != null) where.push(sql`a.id > ${f.after}`);
   const limit = Math.min(Math.max(f.limit ?? 30, 1), 100);
-  type R = { id: string; kind: Activity["kind"]; slug: string; tokenId: string; priceMutez: string | null; fromAddr: string; toAddr: string; ts: string; amount: number; name: string | null; media: string | null; seed: string | null; hint: string | null };
+  type R = { id: string; kind: Activity["kind"]; slug: string; tokenId: string; priceMutez: string | null; fromAddr: string; toAddr: string; ts: string; amount: number; excluded: boolean; name: string | null; media: string | null; seed: string | null; hint: string | null };
   const rows = rowsOf<R>(
     await db.execute(sql`
       SELECT a.id, a.kind, c.slug, a.token_id AS "tokenId", a.price_mutez AS "priceMutez",
-             a.from_addr AS "fromAddr", a.to_addr AS "toAddr", a.ts, a.amount,
+             a.from_addr AS "fromAddr", a.to_addr AS "toAddr", a.ts, a.amount, a.excluded,
              t.name, t.media, t.seed, t.traits->0->>'value' AS hint
       FROM activity a JOIN collections c ON c.contract = a.contract
       LEFT JOIN tokens t ON t.contract = a.contract AND t.token_id = a.token_id
-      ${where.length ? sql`WHERE ${sql.join(where, sql` AND `)}` : sql``}
+      WHERE ${sql.join(where, sql` AND `)}
       ORDER BY a.ts DESC, a.id DESC LIMIT ${limit}`),
   );
   const now = Date.now();
@@ -401,6 +397,7 @@ export async function listActivity(
       price: tez(r.priceMutez),
       from: r.fromAddr,
       to: r.toAddr,
+      ...(r.excluded ? { excluded: true as const } : {}),
       agoMin: Math.max(0, Math.floor((now - new Date(r.ts).getTime()) / 60_000)),
     })),
     nextBefore: rows.length === limit ? Number(rows.at(-1)!.id) : null,
@@ -421,7 +418,7 @@ export async function listDrops(db: Db): Promise<Drop[]> {
       per_wallet AS "perWallet", starts_at AS "startsAt", ends_at AS "endsAt", media, blurb, display, contract,
       token_id AS "tokenId", drops_contract AS "dropsContract", drop_id AS "dropId",
       (SELECT c.slug FROM collections c WHERE c.contract = drops.contract) AS collection
-      FROM drops WHERE active AND (ends_at IS NULL OR ends_at > now()) ORDER BY starts_at`),
+      FROM drops WHERE active AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.contract = drops.contract AND c.moderation <> 'ok') AND (ends_at IS NULL OR ends_at > now()) ORDER BY starts_at`),
   );
   const now = Date.now();
   return rows.map((d) => ({
@@ -459,7 +456,7 @@ export async function accountOffers(db: Db, address: string, side: "made" | "rec
             SELECT DISTINCT ON (h.contract, h.token_id) o.marketplace, o.id, o.kind, o.criteria, o.bidder, o.price_mutez AS "priceMutez",
               o.expires_at AS "expiresAt", c.slug, h.token_id AS "tokenId"
             FROM holdings h JOIN collections c ON c.contract = h.contract
-            JOIN offers o ON o.contract = h.contract AND ${active("o")} AND o.bidder <> h.owner
+            JOIN live_offers o ON o.contract = h.contract AND o.bidder <> h.owner
               AND (o.token_id = h.token_id OR o.kind = 'collection' OR (o.kind = 'trait' AND o.token_ids @> to_jsonb(h.token_id)))
             WHERE h.owner = ${address} AND h.amount > 0 ORDER BY h.contract, h.token_id, o.price_mutez DESC) x
           ORDER BY "priceMutez" DESC LIMIT 200`),
@@ -502,14 +499,15 @@ export async function search(db: Db, q: string) {
   const colText = sql`(c.name || ' ' || c.creator || ' ' || coalesce(c.display->'estate'->>'location', ''))`;
   const tokText = sql`(t.name || ' ' || coalesce((SELECT string_agg(x->>'value', ' ') FROM jsonb_array_elements(t.traits) x), ''))`;
   const [cols, toks, creators] = await Promise.all([
-    db.execute(sql`SELECT slug FROM (SELECT c.slug, c.verified, ${score(colText)} AS score FROM collections c) x
+    db.execute(sql`SELECT slug FROM (SELECT c.slug, c.verified, ${score(colText)} AS score FROM collections c WHERE c.moderation <> 'hidden') x
       WHERE score >= ${CLOSE} ORDER BY score DESC, verified DESC, slug LIMIT 5`),
     db.execute(sql`SELECT slug || ':' || token_id AS key FROM (
         SELECT c.slug, t.token_id, t.seed, ${score(tokText)} + (CASE WHEN t.token_id::text = ${q.replace(/^#/, "")} THEN 2 ELSE 0 END) AS score
-        FROM tokens t JOIN collections c ON c.contract = t.contract) x
+        FROM tokens t JOIN collections c ON c.contract = t.contract
+        WHERE c.moderation <> 'hidden' AND t.moderation <> 'hidden') x
       WHERE score >= ${CLOSE + 0.15} ORDER BY score DESC, seed % 997 LIMIT 8`),
     db.execute(sql`SELECT name, address FROM (
-        SELECT DISTINCT creator AS name, creator_addr AS address, ${score(sql`creator`)} AS score FROM collections) x
+        SELECT DISTINCT creator AS name, creator_addr AS address, ${score(sql`creator`)} AS score FROM collections WHERE moderation <> 'hidden') x
       WHERE score >= ${CLOSE} OR address = ${q} ORDER BY score DESC, name LIMIT 5`),
   ]);
   const order = rowsOf<{ slug: string }>(cols).map((r) => r.slug);

@@ -7,6 +7,7 @@ import { Bell, Building2, ChevronDown, Copy, Gamepad2, Globe, LayoutGrid, Rows3,
 import Artwork from "@/components/Artwork";
 import CollectionLogo from "@/components/CollectionLogo";
 import { ItemCard } from "@/components/Cards";
+import { ReportButton, VerifyButton } from "@/components/Trust";
 import AlertModal from "@/components/AlertModal";
 import ActivityTable from "@/components/ActivityTable";
 import { OfferModal } from "@/components/TradeModals";
@@ -75,6 +76,8 @@ export default function CollectionView({ initial }: { initial: Collection }) {
                 </button>
                 <span>FA2 · Tezos</span>
                 <span>Royalty {c.royalty}%</span>
+                <ReportButton target={{ slug: c.slug }} name={c.name} />
+                {!c.verified && store.wallet?.address === c.creatorAddr && <VerifyButton slug={c.slug} name={c.name} />}
               </div>
             </div>
           </div>

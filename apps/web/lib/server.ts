@@ -9,11 +9,15 @@ const BASE = (process.env.API_INTERNAL_URL || API_URL).replace(/\/$/, "");
 
 export class ApiDown extends Error {}
 
-/** A GET, cached for a few seconds. Returns null on 404, throws ApiDown if the API does not answer. */
-export async function apiGet<T>(path: string, revalidate = 15): Promise<T | null> {
+/**
+ * A GET, read fresh unless `revalidate` (seconds) is given. A cached answer can
+ * still be served once after it expired, so pages that our team can take down
+ * are never cached. Returns null on 404, throws ApiDown if the API does not answer.
+ */
+export async function apiGet<T>(path: string, revalidate?: number): Promise<T | null> {
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { next: { revalidate }, signal: AbortSignal.timeout(8000) });
+    res = await fetch(`${BASE}${path}`, { ...(revalidate ? { next: { revalidate } } : { cache: "no-store" as const }), signal: AbortSignal.timeout(8000) });
   } catch (err) {
     throw new ApiDown(`the Terrastra API did not answer: ${String(err)}`);
   }
@@ -23,7 +27,7 @@ export async function apiGet<T>(path: string, revalidate = 15): Promise<T | null
 }
 
 /** For data the page can also load in the browser: null instead of an error. */
-export const apiTry = <T,>(path: string, revalidate?: number) => apiGet<T>(path, revalidate).catch(() => null);
+export const apiTry = <T,>(path: string, revalidate = 15) => apiGet<T>(path, revalidate).catch(() => null);
 
 export async function siteData() {
   const [collections, config] = await Promise.all([apiTry<{ collections: Collection[] }>("/v1/collections"), apiTry<SiteConfig>("/v1/config")]);

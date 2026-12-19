@@ -93,7 +93,10 @@ export default function ActivityTable({ slug, address, rows: fixed }: { slug?: s
                         </Link>
                       </td>
                     )}
-                    <td className="text-right"><Tez v={a.price} compact={false} /></td>
+                    <td className="text-right">
+                      <Tez v={a.price} compact={false} />
+                      {a.excluded && <div className="text-[11px] text-dim" title="Left out of volume and rankings by our automatic checks.">Not counted</div>}
+                    </td>
                     <td className="pl-6">{a.from === "Mint" ? <span className="text-dim">Null address</span> : <OwnerChip addr={a.from} />}</td>
                     <td>{a.to ? <OwnerChip addr={a.to} /> : <span className="text-dim">—</span>}</td>
                     <td className="text-right text-muted num">{fmtAgo(a.agoMin)}</td>

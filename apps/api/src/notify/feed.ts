@@ -128,8 +128,8 @@ export async function checkAlerts(db: Db, now = new Date()) {
     ? rowsOf<Price>(
         await db.execute(sql`
           SELECT c.slug, c.name, l.token_id AS "tokenId", t.name AS item, min(l.price_mutez) AS price
-          FROM listings l JOIN collections c ON c.contract = l.contract LEFT JOIN tokens t ON t.contract = l.contract AND t.token_id = l.token_id
-          WHERE l.status = 'active' AND (l.expires_at IS NULL OR l.expires_at > now()) AND c.slug IN (${sql.join(slugs.map((s) => sql`${s}`), sql`, `)})
+          FROM live_listings l JOIN collections c ON c.contract = l.contract LEFT JOIN tokens t ON t.contract = l.contract AND t.token_id = l.token_id
+          WHERE c.slug IN (${sql.join(slugs.map((s) => sql`${s}`), sql`, `)})
           GROUP BY c.slug, c.name, l.token_id, t.name`),
       )
     : [];

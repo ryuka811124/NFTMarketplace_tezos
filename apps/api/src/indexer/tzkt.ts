@@ -59,6 +59,36 @@ export interface Tzkt {
   usdQuotes(levels: number[]): Promise<Map<number, number>>;
 }
 
+export interface WalletFacts {
+  firstSeen: string | null;
+  funder: string | null;
+  funderShared: boolean;
+}
+
+/** Wallets that sent more transactions than this belong to an exchange or another service. */
+const SERVICE_TRANSACTIONS = 5_000;
+
+/** When a wallet was first used, and who sent it tez first. */
+export async function walletFacts(baseUrl: string, address: string): Promise<WalletFacts> {
+  type Account = { type: string; alias?: string; firstActivityTime?: string; numTransactions?: number };
+  const get = async <T>(path: string) => {
+    const res = await fetch(new URL(`/v1/${path}`, baseUrl), { signal: AbortSignal.timeout(20_000), headers: { accept: "application/json" } });
+    if (!res.ok) throw new Error(`TzKT ${res.status} for ${path.split("?")[0]}`);
+    return (await res.json()) as T;
+  };
+  const [me, [first]] = await Promise.all([
+    get<Account>(`accounts/${address}`),
+    get<TzktAccount[]>(`operations/transactions?target=${address}&amount.gt=0&status=applied&sort.asc=id&limit=1&select=sender`),
+  ]);
+  const funder = first ?? null;
+  const from = funder && (await get<Account>(`accounts/${funder.address}`));
+  return {
+    firstSeen: me.firstActivityTime ?? null,
+    funder: funder?.address ?? null,
+    funderShared: !!from && (from.type !== "user" || !!from.alias || (from.numTransactions ?? 0) > SERVICE_TRANSACTIONS),
+  };
+}
+
 export function tzktClient(baseUrl: string, opts: { retries?: number; timeoutMs?: number } = {}): Tzkt {
   const retries = opts.retries ?? 3;
   const timeoutMs = opts.timeoutMs ?? 20_000;

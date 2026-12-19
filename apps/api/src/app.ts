@@ -15,6 +15,7 @@ import { mediaLibrary } from "./media/library";
 import type { Pinner } from "./media/pin";
 import { catalogRoutes } from "./routes/catalog";
 import { mediaRoutes } from "./routes/media";
+import { moderationRoutes } from "./routes/moderation";
 import { notificationRoutes } from "./routes/notifications";
 import { partnerKeys, partnerRoutes } from "./routes/partners";
 import { streamRoutes } from "./routes/stream";
@@ -81,6 +82,7 @@ export async function buildApp({ config, database, blobs, pinner, secrets, mail 
   });
   catalogRoutes(app, database.db, config);
   accountRoutes(app, database.db, config);
+  moderationRoutes(app, database.db, config);
   notificationRoutes(app, database.db, config, secrets, mail);
   partnerRoutes(app, database.db, config, secrets);
   streamRoutes(app, database.db, config);

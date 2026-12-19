@@ -8,7 +8,9 @@ import { indexOnce, refreshStats } from "./indexer/indexer";
 import { dropOldJobs, runJobs } from "./jobs";
 import { jobHandlers, pollTelegram } from "./notify/channels";
 import { checkAlerts, processFeed } from "./notify/feed";
+import { refreshSanctions } from "./moderation";
 import { openSecrets } from "./secret";
+import { findWashTrades, learnWallets } from "./wash";
 import { openBlobs } from "./media/blobs";
 import { mediaLibrary } from "./media/library";
 import { openPinner } from "./media/pin";
@@ -82,6 +84,9 @@ export function startWorkers(db: Db, config: Config, log: Log) {
     loop("jobs", 2_000, () => runJobs(db, handlers), log),
     loop("old jobs", 3_600_000, () => dropOldJobs(db), log),
     ...(config.TELEGRAM_BOT_TOKEN ? [loop("telegram", 1_000, () => pollTelegram(db, config), log)] : []),
+    loop("wallets", 60_000, () => learnWallets(db, config.tzktUrl), log),
+    loop("wash trades", 60_000, () => findWashTrades(db), log),
+    ...(config.SANCTIONS_URLS.length ? [loop("sanctions", 24 * 3_600_000, async () => log(`sanctions lists name ${await refreshSanctions(db, config.SANCTIONS_URLS)} Tezos addresses`), log)] : []),
     loop("media", 10 * 60_000, () => library.maintain(), log),
   ];
   return async () => void (await Promise.all(stops.map((stop) => stop())));
