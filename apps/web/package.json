@@ -1,0 +1,27 @@
+{
+  "name": "@terrastra/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ecadlabs/beacon-types": "^4.9.0-ecad",
+    "@taquito/beacon-wallet": "^25.2.0",
+    "@taquito/taquito": "^25.2.0",
+    "@terrastra/shared": "*",
+    "lucide-react": "1.85.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tailwindcss": "4.3.5"
+  }
+}

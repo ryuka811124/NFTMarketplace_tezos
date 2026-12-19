@@ -3,24 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "description": "Terrastra — Tezos NFT marketplace for real estate, games and art",
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "tsc --noEmit"
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
   },
-  "dependencies": {
-    "next": "16.4.6",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "lucide-react": "1.85.0"
+  "scripts": {
+    "dev": "npm run dev -w @terrastra/web",
+    "dev:api": "npm run dev -w @terrastra/api",
+    "indexer": "npm run indexer -w @terrastra/api",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "test:contracts": "python3 contracts/test_marketplace.py"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "4.3.5",
-    "tailwindcss": "4.3.5",
     "@types/node": "^22",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "tsx": "^4.20.0",
     "typescript": "^5.9.3"
   }
 }

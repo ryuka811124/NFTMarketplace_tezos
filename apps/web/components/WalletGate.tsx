@@ -7,8 +7,8 @@ import { WALLETS, connectWallet, type WalletInfo, type WalletId } from "@/lib/wa
 
 /*
  * Connect Wallet modal: a wide rectangle with the Terrastra logo in the top
- * left and one icon button per wallet. Choosing a wallet calls
- * connectWallet() in lib/wallets.ts, which is where the real connection goes.
+ * left and one icon button per wallet. Choosing a wallet opens the Beacon
+ * (octez.connect) picker through connectWallet() in lib/wallets.ts.
  */
 export default function WalletGate() {
   const s = useStore();
@@ -58,9 +58,9 @@ export default function WalletGate() {
     const n = ++attempt.current;
     setBusy(w.id);
     try {
-      const { address } = await connectWallet(w.id);
+      const account = await connectWallet(w.id);
       if (n !== attempt.current) return;
-      s.connect(w.name, address);
+      await s.connect(account);
     } catch {
       // cancelled or rejected in the wallet: let the user choose again
     } finally {
@@ -125,6 +125,9 @@ export default function WalletGate() {
               </li>
             ))}
           </ul>
+          <p className="relative px-5 sm:px-7 pb-5 -mt-1 text-center text-[12.5px] text-muted">
+            Your wallet&apos;s own window opens next. Umami, mobile wallets and other Tezos wallets are listed there too.
+          </p>
           <p className="sr-only" aria-live="polite">{busyName ? `Connecting to ${busyName}` : ""}</p>
         </div>
       </div>
