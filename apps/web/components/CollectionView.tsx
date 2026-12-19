@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Bell, Building2, ChevronDown, Copy, Gamepad2, Globe, LayoutGrid, Rows3, Search, ShieldCheck, ShoppingCart, Star, Zap } from "lucide-react";
@@ -9,13 +10,22 @@ import { ItemCard } from "@/components/Cards";
 import AlertModal from "@/components/AlertModal";
 import ActivityTable from "@/components/ActivityTable";
 import { OfferModal } from "@/components/TradeModals";
-import { AreaChart, Avatar, Bars, CardSkeletons, CatBadge, Empty, Stat, Tez, Verified } from "@/components/ui";
-import type { DayStats, Page } from "@/lib/api";
+import { Columns, SaleScatter, type Sale } from "@/components/charts";
+import { AreaChart, Avatar, CardSkeletons, CatBadge, Empty, Stat, Tez, Verified } from "@/components/ui";
+import type { DayStats, HolderStats, Page } from "@/lib/api";
 import { useCatalog, useCollection } from "@/lib/catalog";
 import { fmtNum, fmtUsd, shortAddr, type Collection } from "@/lib/data";
 import { isMine, useStore } from "@/lib/store";
 import { useApi } from "@/lib/use-api";
 import { useItemPages } from "@/lib/use-pages";
+
+interface TraitStat {
+  type: string;
+  value: string;
+  count: number;
+  listed: number;
+  floor: number | null;
+}
 
 type Tab = "items" | "activity" | "analytics" | "about";
 
@@ -200,7 +210,7 @@ function Items({ c }: { c: Collection }) {
   const [sweep, setSweep] = useState(0);
   const [offerOpen, setOfferOpen] = useState(false);
 
-  const facets = useApi<{ traits: { type: string; value: string; count: number; floor: number | null }[] }>(`/v1/collections/${c.slug}/traits`, { ttl: 60_000 }).data?.traits;
+  const facets = useApi<{ traits: TraitStat[] }>(`/v1/collections/${c.slug}/traits`, { ttl: 60_000 }).data?.traits;
   const byType = useMemo(() => {
     const m = new Map<string, { value: string; count: number; floor: number | null }[]>();
     for (const t of facets ?? []) m.set(t.type, [...(m.get(t.type) ?? []), t]);
@@ -355,7 +365,10 @@ function Analytics({ c }: { c: Collection }) {
   const history = useApi<{ history: DayStats[] }>(`/v1/collections/${c.slug}/history?days=90`, { ttl: 60_000 }).data?.history ?? [];
   const floors = history.slice(-range).filter((d) => d.floor != null);
   const prices = floors.map((d) => d.floor!);
-  const vols = history.slice(-30).map((d) => d.vol);
+  const days = history.slice(-30);
+  const vols = days.map((d) => d.vol);
+  const holders = useApi<HolderStats>(`/v1/collections/${c.slug}/holders`, { ttl: 60_000 }).data;
+  const sales = useApi<{ sales: Sale[] }>(`/v1/collections/${c.slug}/sales?days=30`, { ttl: 60_000 }).data?.sales;
   const listed = useApi<Page>(`/v1/collections/${c.slug}/items?status=listed&sort=low&limit=200`).data?.items;
   const buckets = useMemo(() => {
     const p = (listed ?? []).map((x) => x.price!);
@@ -388,20 +401,91 @@ function Analytics({ c }: { c: Collection }) {
       <div className="panel p-5">
         <div className="label">Daily volume, last 30 days</div>
         <div className="mt-1 text-2xl font-semibold"><Tez v={vols.reduce((a, b) => a + b, 0)} /></div>
-        <div className="mt-6"><Bars data={vols} height={160} /></div>
+        <div className="mt-10">
+          <Columns data={vols} label="Daily volume" tip={(i) => <><Tez v={days[i].vol} compact={false} className="font-semibold" /> <span className="opacity-60">{days[i].sales} sales, {days[i].day}</span></>} />
+        </div>
       </div>
       <div className="panel p-5">
         <div className="label">Listing distribution</div>
         <div className="mt-1 text-sm text-muted">{buckets.n} active listings</div>
-        <div className="mt-6 flex items-end gap-1.5 h-[160px]">
-          {buckets.b.map((v, i) => (
-            <div key={i} className="flex-1 rounded-t bg-brand/70 hover:bg-brand" style={{ height: `${(v / Math.max(...buckets.b, 1)) * 100 || 2}%` }} title={`${v} listings`} />
-          ))}
+        <div className="mt-10">
+          <Columns
+            data={buckets.b}
+            label="Listings by price"
+            tip={(i) => {
+              const step = (buckets.hi - buckets.lo) / buckets.b.length;
+              return <><b>{buckets.b[i]} listed</b> <span className="opacity-60"><Tez v={+(buckets.lo + i * step).toPrecision(3)} /> to <Tez v={+(buckets.lo + (i + 1) * step).toPrecision(3)} /></span></>;
+            }}
+          />
         </div>
         <div className="flex justify-between text-[11px] text-dim mt-2 num">
           <Tez v={buckets.lo} /> <Tez v={buckets.hi} />
         </div>
       </div>
+      <div className="panel p-5 lg:col-span-2">
+        <div className="label">Sales, last 30 days</div>
+        <div className="mt-1 text-sm text-muted">{sales ? `${sales.length}${sales.length === 500 ? " newest" : ""} sales. Each dot is one; select it to open the item.` : "Loading…"}</div>
+        {sales && sales.length > 0 && <div className="mt-6"><SaleScatter sales={sales} slug={c.slug} days={30} /></div>}
+      </div>
+      {holders && (
+        <>
+          <div className="panel p-5">
+            <div className="label">Holders by units held</div>
+            <div className="mt-1 text-sm text-muted">{fmtNum(holders.holders)} holders of {fmtNum(holders.units)} units</div>
+            <div className="mt-10">
+              <Columns data={holders.bands.map((b) => b.holders)} names={holders.bands.map((b) => b.label)} label="Holders by units held" tip={(i) => <><b>{holders.bands[i].holders} holders</b> <span className="opacity-60">with {holders.bands[i].label}</span></>} />
+            </div>
+          </div>
+          <div className="panel p-5">
+            <div className="label">Largest holders</div>
+            <div className="mt-1 text-sm text-muted">The ten largest hold {holders.top10Pct}% of all units</div>
+            <table className="w-full text-sm mt-4">
+              <tbody>
+                {holders.top.map((h) => (
+                  <tr key={h.owner} className="border-t border-line">
+                    <td className="py-1.5"><Link href={`/profile/${h.owner}`} className="inline-flex items-center gap-2 num hover:text-brand"><Avatar addr={h.owner} size={18} /> {shortAddr(h.owner)}</Link></td>
+                    <td className="py-1.5 text-right num">{fmtNum(h.units)}</td>
+                    <td className="py-1.5 text-right num text-muted w-16">{h.pct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <TraitFloors c={c} />
+    </div>
+  );
+}
+
+/** What each trait costs at least, next to the collection's floor. */
+function TraitFloors({ c }: { c: Collection }) {
+  const [all, setAll] = useState(false);
+  const traits = useApi<{ traits: TraitStat[] }>(`/v1/collections/${c.slug}/traits`, { ttl: 60_000 }).data?.traits;
+  const rows = useMemo(() => [...(traits ?? [])].sort((a, b) => (b.floor ?? -1) - (a.floor ?? -1) || a.count - b.count), [traits]);
+  if (!rows.length) return null;
+  return (
+    <div className="panel lg:col-span-2 overflow-x-auto">
+      <div className="label px-5 pt-5">Trait floors</div>
+      <table className="w-full text-sm min-w-[560px] mt-2">
+        <thead>
+          <tr className="text-left text-[12px] text-muted">
+            {["Trait", "Items", "Listed", "Floor", "Over collection floor"].map((h, i) => <th key={h} className={`font-medium px-5 py-2 ${i ? "text-right" : ""}`}>{h}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(0, all ? undefined : 12).map((t) => (
+            <tr key={`${t.type}:${t.value}`} className="border-t border-line">
+              <td className="px-5 py-2"><span className="text-muted">{t.type}</span> {t.value}</td>
+              <td className="px-5 py-2 text-right num">{t.count}</td>
+              <td className="px-5 py-2 text-right num">{t.listed}</td>
+              <td className="px-5 py-2 text-right"><Tez v={t.floor} compact={false} /></td>
+              <td className="px-5 py-2 text-right num">{t.floor == null || !c.floor ? <span className="text-dim">—</span> : t.floor <= c.floor ? <span className="text-muted">at floor</span> : `+${((t.floor / c.floor - 1) * 100).toFixed(0)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > 12 && !all && <button className="btn btn-soft my-4 mx-auto block" onClick={() => setAll(true)}>Show all {rows.length}</button>}
     </div>
   );
 }

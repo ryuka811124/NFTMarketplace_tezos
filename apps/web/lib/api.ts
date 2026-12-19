@@ -127,6 +127,22 @@ export interface DayStats {
   listedPct: number;
 }
 
+/** Amounts are in tez, unless the name says USD. */
+export interface PortfolioData {
+  xtzUsd: number;
+  positions: { slug: string; tokenId: number; name: string; amount: number; value: number | null; cost: number | null; costUsd: number | null; gain: number | null }[];
+  totals: { value: number; cost: number; unrealised: number; unknownCost: number; realised: number; realisedUsd: number; sales: number; salesUnknownCost: number; rent: number; rentUsd: number };
+  years: number[];
+}
+
+export interface HolderStats {
+  holders: number;
+  units: number;
+  bands: { label: string; holders: number }[];
+  top10Pct: number;
+  top: { owner: string; units: number; pct: number }[];
+}
+
 /* -------------------------------------------------------- Notifications */
 
 export interface Inbox {

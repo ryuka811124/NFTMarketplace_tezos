@@ -79,7 +79,7 @@ export async function buildApp({ config, database, blobs, pinner, secrets, mail 
     const [state] = await database.db.select().from(indexerState).where(eq(indexerState.name, "main"));
     return { level: state?.level ?? null, updatedAt: state?.updatedAt ?? null };
   });
-  catalogRoutes(app, database.db);
+  catalogRoutes(app, database.db, config);
   accountRoutes(app, database.db, config);
   notificationRoutes(app, database.db, config, secrets, mail);
   partnerRoutes(app, database.db, config, secrets);

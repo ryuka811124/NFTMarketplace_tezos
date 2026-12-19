@@ -36,6 +36,13 @@ for (const id of [1, 2]) {
 await db.insert(t.listings).values({ marketplace: contracts.market, id: 9001, contract: contracts.art, tokenId: 2, seller: other, priceMutez: 2_500_000, amount: 3 });
 await db.insert(t.offers).values({ marketplace: contracts.market, id: 9002, kind: "item", contract: contracts.art, tokenId: 1, bidder: other, priceMutez: 4_000_000 });
 
+// The wallet bought seven units of token 1 and sold two of them.
+const deal = { contract: contracts.art, tokenId: 1, kind: "sale" as const, xtzUsd: 0.5 };
+await db.insert(t.activity).values([
+  { ...deal, opHash: "op-bought", ts: new Date(Date.now() - 20 * 86_400_000), fromAddr: other, toAddr: wallet, amount: 7, priceMutez: 2_000_000 },
+  { ...deal, opHash: "op-sold", ts: new Date(Date.now() - 5 * 86_400_000), fromAddr: wallet, toAddr: other, amount: 2, priceMutez: 3_000_000 },
+]);
+
 const [drop] = await db.select().from(t.drops).where(eq(t.drops.category, "art")).limit(1);
 await db
   .update(t.drops)

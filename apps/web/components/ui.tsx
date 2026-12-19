@@ -132,17 +132,6 @@ export function AreaChart({ data, height = 220, labels }: { data: number[]; heig
   );
 }
 
-export function Bars({ data, height = 120 }: { data: number[]; height?: number }) {
-  const max = Math.max(...data, 1e-9);
-  return (
-    <div className="flex items-end gap-[3px] w-full" style={{ height }}>
-      {data.map((v, i) => (
-        <div key={i} className="flex-1 rounded-t-[3px] bg-violet/70 hover:bg-violet transition-colors" style={{ height: `${(v / max) * 100}%` }} title={fmtNum(v)} />
-      ))}
-    </div>
-  );
-}
-
 /* ---------------------------------------------------------- Countdown -- */
 export function useCountdown(startSec: number) {
   const [left, setLeft] = useState(startSec);

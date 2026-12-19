@@ -106,7 +106,8 @@ export async function seedDemo(db: Db, now = new Date()) {
           })),
         );
         await tx.insert(holdings).values(
-          items.map((it) => ({ contract: c.contract, tokenId: it.id, owner: it.owner, amount: it.units ?? 1 })),
+          // A demo property lot is one token, sold whole: its price is for all its units.
+          items.map((it) => ({ contract: c.contract, tokenId: it.id, owner: it.owner, amount: 1 })),
         );
       }
       const listed = items.filter((it) => it.price != null);
@@ -119,7 +120,7 @@ export async function seedDemo(db: Db, now = new Date()) {
             tokenId: it.id,
             seller: it.owner,
             priceMutez: toMutez(it.price!),
-            amount: it.units ?? 1,
+            amount: 1,
             expiresAt: hoursAhead(it.endsInH),
           })),
         );

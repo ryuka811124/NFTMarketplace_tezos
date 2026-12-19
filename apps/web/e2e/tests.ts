@@ -224,6 +224,24 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     await r.page.getByText("Drop reminder:").waitFor();
   },
 
+  "analytics of a collection": async (r) => {
+    await r.page.goto(`${r.base}/collection/azure-cove`);
+    await r.page.getByRole("button", { name: "analytics" }).click();
+    for (const title of ["Holders by units held", "Largest holders", "Trait floors"]) await r.page.getByText(title, { exact: true }).first().waitFor();
+    await r.page.getByText(/^\d+ (newest )?sales\. Each dot/).waitFor();
+  },
+
+  "analytics of a portfolio, and its tax file": async (r) => {
+    await connect(r, "/profile");
+    await r.page.getByRole("button", { name: "portfolio" }).click();
+    await r.page.getByText("Realised gain", { exact: true }).waitFor();
+    await r.page.getByText("1 sale, after fees").waitFor();
+    const [file] = await Promise.all([r.page.waitForEvent("download"), r.page.getByRole("link", { name: /CSV/ }).first().click()]);
+    assert.match(file.suggestedFilename(), /^terrastra-tz.+\.csv$/);
+    const shown = await (await fetch(`${r.api}/v1/accounts/${r.wallet}/portfolio`)).json();
+    assert.equal(shown.positions.find((p: { tokenId: number }) => p.tokenId === 1).cost, 10);
+  },
+
   "developer keys work, and are shown once": async (r) => {
     await connect(r, "/developers");
     await r.page.getByLabel("Key name").fill("Arena");

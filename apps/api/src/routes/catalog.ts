@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { accountOffers, collectionHistory, collectionTraits, getCollection, getItem, highlights, listActivity, listCollections, listDrops, listItems, search, tokenIdsWithTraits } from "../catalog";
+import { holderStats, portfolio, portfolioHistory, salePoints, taxCsv } from "../analytics";
+import type { Config } from "../config";
 import type { Db } from "../db/client";
 
 const category = z.enum(["estate", "games", "art"]);
@@ -62,7 +64,7 @@ const activityQuery = z.object({
   before: z.coerce.number().int().positive().optional(),
 });
 
-export function catalogRoutes(app: FastifyInstance, db: Db) {
+export function catalogRoutes(app: FastifyInstance, db: Db, config: Config) {
   app.get("/v1/collections", async (req) => {
     const q = z.object({ category: category.optional(), verified: bool.optional() }).parse(req.query);
     return { collections: await listCollections(db, q) };
@@ -85,6 +87,19 @@ export function catalogRoutes(app: FastifyInstance, db: Db) {
     const { days } = z.object({ days: z.coerce.number().int().min(1).max(365).default(90) }).parse(req.query);
     if (!(await getCollection(db, slug))) return reply.code(404).send({ error: "collection not found" });
     return { history: await collectionHistory(db, slug, days) };
+  });
+
+  const days = z.object({ days: z.coerce.number().int().min(1).max(365).default(90) });
+
+  app.get("/v1/collections/:slug/holders", async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    if (!(await getCollection(db, slug))) return reply.code(404).send({ error: "collection not found" });
+    return holderStats(db, slug);
+  });
+
+  app.get("/v1/collections/:slug/sales", async (req) => {
+    const { slug } = req.params as { slug: string };
+    return { sales: await salePoints(db, slug, days.parse(req.query).days) };
   });
 
   app.get("/v1/collections/:slug/traits", async (req) => {
@@ -129,6 +144,22 @@ export function catalogRoutes(app: FastifyInstance, db: Db) {
     const who = address.parse((req.params as { address: string }).address);
     const { by } = z.object({ by: z.enum(["owner", "creator"]).default("owner") }).parse(req.query);
     return pageOfItems(db, itemQuery.parse(req.query), { [by]: who });
+  });
+
+  const who = (req: { params: unknown }) => address.parse((req.params as { address: string }).address);
+
+  app.get("/v1/accounts/:address/portfolio", async (req) => portfolio(db, who(req), config.MARKET_FEE_BPS));
+
+  app.get("/v1/accounts/:address/portfolio/history", async (req) => ({ history: await portfolioHistory(db, who(req), days.parse(req.query).days) }));
+
+  app.get("/v1/accounts/:address/tax.csv", async (req, reply) => {
+    const now = new Date().getUTCFullYear();
+    const { year } = z.object({ year: z.coerce.number().int().min(2018).max(now).default(now) }).parse(req.query);
+    const addr = who(req);
+    return reply
+      .type("text/csv; charset=utf-8")
+      .header("content-disposition", `attachment; filename="terrastra-${addr.slice(0, 8)}-${year}.csv"`)
+      .send(await taxCsv(db, addr, config.MARKET_FEE_BPS, year));
   });
 
   app.get("/v1/accounts/:address/offers", async (req) => {

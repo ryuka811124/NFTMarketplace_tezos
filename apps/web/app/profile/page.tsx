@@ -6,15 +6,16 @@ import { Copy, ShieldCheck, Wallet } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import { CollectionCard, ItemCard } from "@/components/Cards";
 import { CardSkeletons, Empty, Stat, Tez, Usd } from "@/components/ui";
+import Portfolio from "@/components/Portfolio";
 import OfferList from "@/components/OfferList";
 import { ProfilePicture } from "@/components/ProfilePicture";
-import type { AccountOffer, Page, Profile } from "@/lib/api";
+import type { AccountOffer, Page, PortfolioData, Profile } from "@/lib/api";
 import { useCatalog, useItems } from "@/lib/catalog";
 import { fmtUsd, shortAddr, type ArtStyle } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { useApi } from "@/lib/use-api";
 
-type Tab = "collected" | "created" | "offers" | "favorites" | "watchlist";
+type Tab = "collected" | "portfolio" | "created" | "offers" | "favorites" | "watchlist";
 const STYLE: Record<string, ArtStyle> = { art: "strata", game: "dice", estate: "house" };
 const PAL = ["#0E1B2C", "#FF6B3D", "#F4C98B", "#3FD9A0", "#9C8CFF", "#F3F0EA"];
 
@@ -24,6 +25,7 @@ export default function ProfilePage() {
   const [tab, setTab] = useState<Tab>("collected");
   const held = useApi<Page>(s.wallet ? `/v1/accounts/${s.wallet.address}/items?limit=200&sort=id` : null, { every: 30_000 });
   const me = useApi<{ profile: Profile }>(s.wallet ? `/v1/profiles/${s.wallet.address}` : null).data?.profile;
+  const worth = useApi<PortfolioData>(s.wallet ? `/v1/accounts/${s.wallet.address}/portfolio` : null, { every: 60_000 }).data;
   // Items bought in demo mode live only in this browser.
   const demo = useItems(s.owned);
   const liked = useItems(s.liked);
@@ -48,14 +50,17 @@ export default function ProfilePage() {
 
   const onChain = held.data?.items ?? [];
   const owned = [...onChain, ...demo.items.filter((d) => !onChain.some((o) => o.key === d.key))];
-  const value = owned.reduce((a, it) => a + (bySlug.get(it.slug)?.floor ?? 0), 0);
+  const floorOf = (it: { slug: string }) => bySlug.get(it.slug)?.floor ?? 0;
+  const value = (worth?.totals.value ?? 0) + owned.slice(onChain.length).reduce((a, it) => a + floorOf(it), 0);
+  const amounts = new Map(worth?.positions.map((p) => [`${p.slug}:${p.tokenId}`, p.amount]));
   const annualIncomeUsd = owned.reduce((a, it) => {
     const e = bySlug.get(it.slug)?.estate;
-    return a + (e && it.units ? it.units * e.unitPriceUsd * (e.targetYield / 100) : 0);
+    // A demo lot is one token that stands for many units.
+    return a + (e ? (it.units ?? 1) * (amounts.get(`${it.slug}:${it.id}`) ?? 1) * e.unitPriceUsd * (e.targetYield / 100) : 0);
   }, 0);
   const grid = "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4";
 
-  const counts: Record<Tab, number> = { collected: owned.length, created: created.length + s.minted.length, offers: s.offers.length + made.length + received.length, favorites: s.liked.length, watchlist: s.watch.length };
+  const counts: Record<Tab, number | null> = { collected: owned.length, portfolio: null, created: created.length + s.minted.length, offers: s.offers.length + made.length + received.length, favorites: s.liked.length, watchlist: s.watch.length };
 
   return (
     <div>
@@ -124,6 +129,7 @@ export default function ProfilePage() {
                 </div>
               </>
             ))}
+          {tab === "portfolio" && <Portfolio address={s.wallet.address} demo={demo.items.length} />}
           {tab === "created" &&
             (counts.created === 0 ? (
               <Empty title="You haven't created anything yet" action={<Link href="/create" className="btn btn-primary">Open Studio</Link>} />
