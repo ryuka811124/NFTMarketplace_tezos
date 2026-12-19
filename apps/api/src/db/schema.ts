@@ -1,0 +1,174 @@
+// Database schema. Tables fed by the chain (tokens, holdings, listings, offers,
+// activity) are written only by the indexer; the API reads them. Amounts are
+// stored in mutez (1 tez = 1,000,000 mutez), the unit contracts use.
+
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  bigserial,
+  boolean,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+import type { ArtStyle, Category, EstateInfo, GameInfo } from "@terrastra/shared";
+
+const mutez = (name: string) => bigint(name, { mode: "number" });
+const tokenId = (name: string) => bigint(name, { mode: "number" });
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+/** Presentation fields the chain does not hold, edited by the team. */
+export interface CollectionDisplay {
+  style: ArtStyle;
+  palette: string[];
+  cover: string;
+  itemNoun: string;
+  traitSpec: Record<string, string[]>;
+  badge?: "new" | "hot";
+  estate?: EstateInfo;
+  game?: GameInfo;
+}
+
+export const collections = pgTable("collections", {
+  slug: text("slug").primaryKey(),
+  contract: text("contract").notNull().unique(),
+  name: text("name").notNull(),
+  category: text("category").$type<Category>().notNull(),
+  creator: text("creator").notNull(),
+  creatorAddr: text("creator_addr").notNull(),
+  verified: boolean("verified").notNull().default(false),
+  description: text("description").notNull().default(""),
+  supply: integer("supply").notNull(),
+  royaltyPct: doublePrecision("royalty_pct").notNull().default(0),
+  display: jsonb("display").$type<CollectionDisplay>().notNull(),
+  createdAt: createdAt(),
+});
+
+/** Market figures refreshed by the stats job. Floor and top offer are live. */
+export const collectionStats = pgTable("collection_stats", {
+  slug: text("slug").primaryKey().references(() => collections.slug, { onDelete: "cascade" }),
+  floorChangePct: doublePrecision("floor_change_pct").notNull().default(0),
+  vol1dMutez: mutez("vol_1d_mutez").notNull().default(0),
+  volTotalMutez: mutez("vol_total_mutez").notNull().default(0),
+  sales1d: integer("sales_1d").notNull().default(0),
+  owners: integer("owners").notNull().default(0),
+  listedPct: doublePrecision("listed_pct").notNull().default(0),
+  /** Daily floor prices in tez, oldest first, for sparklines. */
+  spark: jsonb("spark").$type<number[]>().notNull().default(sql`'[]'::jsonb`),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export interface TokenTrait {
+  type: string;
+  value: string;
+  rarity: number;
+}
+
+export const tokens = pgTable(
+  "tokens",
+  {
+    contract: text("contract").notNull().references(() => collections.contract, { onDelete: "cascade" }),
+    tokenId: tokenId("token_id").notNull(),
+    name: text("name").notNull(),
+    seed: bigint("seed", { mode: "number" }).notNull().default(0),
+    /** Image reference: an Unsplash photo id in the demo, an ipfs:// URI on-chain. */
+    media: text("media").notNull(),
+    metadataUri: text("metadata_uri"),
+    traits: jsonb("traits").$type<TokenTrait[]>().notNull().default(sql`'[]'::jsonb`),
+    rank: integer("rank").notNull().default(0),
+    units: integer("units"),
+    likes: integer("likes").notNull().default(0),
+    lastSaleMutez: mutez("last_sale_mutez"),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.contract, t.tokenId] })],
+);
+
+export const holdings = pgTable(
+  "holdings",
+  {
+    contract: text("contract").notNull(),
+    tokenId: tokenId("token_id").notNull(),
+    owner: text("owner").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.contract, t.tokenId, t.owner] }), index("holdings_owner_idx").on(t.owner)],
+);
+
+export const listings = pgTable(
+  "listings",
+  {
+    /** The marketplace contract's listing id. */
+    id: bigint("id", { mode: "number" }).primaryKey(),
+    contract: text("contract").notNull(),
+    tokenId: tokenId("token_id").notNull(),
+    seller: text("seller").notNull(),
+    priceMutez: mutez("price_mutez").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull().default(1),
+    status: text("status").$type<"active" | "sold" | "cancelled">().notNull().default("active"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    opHash: text("op_hash"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("listings_token_idx").on(t.contract, t.tokenId, t.status)],
+);
+
+export const offers = pgTable(
+  "offers",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey(),
+    kind: text("kind").$type<"item" | "collection" | "trait">().notNull(),
+    contract: text("contract").notNull(),
+    /** Set for item offers only. */
+    tokenId: tokenId("token_id"),
+    /** Set for trait offers only. */
+    trait: jsonb("trait").$type<{ type: string; value: string }>(),
+    bidder: text("bidder").notNull(),
+    priceMutez: mutez("price_mutez").notNull(),
+    status: text("status").$type<"active" | "accepted" | "cancelled">().notNull().default("active"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    opHash: text("op_hash"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("offers_token_idx").on(t.contract, t.tokenId, t.status), index("offers_bidder_idx").on(t.bidder)],
+);
+
+export const activity = pgTable(
+  "activity",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    opHash: text("op_hash").notNull(),
+    level: integer("level").notNull().default(0),
+    ts: timestamp("ts", { withTimezone: true }).notNull(),
+    kind: text("kind").$type<"sale" | "list" | "offer" | "transfer" | "mint">().notNull(),
+    contract: text("contract").notNull(),
+    tokenId: tokenId("token_id").notNull(),
+    fromAddr: text("from_addr").notNull(),
+    toAddr: text("to_addr").notNull(),
+    priceMutez: mutez("price_mutez"),
+    /** XTZ/USD at the time, so USD history needs no later lookup. */
+    xtzUsd: doublePrecision("xtz_usd"),
+  },
+  (t) => [index("activity_contract_ts_idx").on(t.contract, t.ts), index("activity_ts_idx").on(t.ts)],
+);
+
+export const drops = pgTable("drops", {
+  slug: text("slug").primaryKey(),
+  name: text("name").notNull(),
+  creator: text("creator").notNull(),
+  category: text("category").$type<Category>().notNull(),
+  contract: text("contract"),
+  priceMutez: mutez("price_mutez").notNull(),
+  supply: integer("supply").notNull(),
+  minted: integer("minted").notNull().default(0),
+  perWallet: integer("per_wallet").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  media: text("media").notNull(),
+  blurb: text("blurb").notNull().default(""),
+  display: jsonb("display").$type<{ style: ArtStyle; palette: string[] }>().notNull(),
+});

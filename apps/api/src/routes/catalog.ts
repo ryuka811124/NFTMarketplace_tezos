@@ -1,0 +1,110 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { getCollection, getItem, listActivity, listCollections, listDrops, listItems, search } from "../catalog";
+import type { Db } from "../db/client";
+
+const category = z.enum(["estate", "games", "art"]);
+const bool = z.enum(["true", "false"]).transform((v) => v === "true");
+const csv = z.string().transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean));
+const many = z.union([z.string(), z.array(z.string())]).transform((v) => (Array.isArray(v) ? v : [v]));
+export const address = z.string().regex(/^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/, "not a Tezos address");
+
+const itemQuery = z.object({
+  category: category.optional(),
+  collections: csv.optional(),
+  status: z.enum(["all", "listed"]).default("all"),
+  sort: z.enum(["low", "high", "rare", "id", "liked", "rec"]).optional(),
+  q: z.string().trim().min(1).max(100).optional(),
+  /** Repeatable `trait=Type:Value`. */
+  trait: many.optional(),
+  min: z.coerce.number().nonnegative().optional(),
+  max: z.coerce.number().nonnegative().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+function traitsOf(list: string[] | undefined) {
+  const out: Record<string, string[]> = {};
+  for (const pair of list ?? []) {
+    const i = pair.indexOf(":");
+    if (i > 0) (out[pair.slice(0, i)] ??= []).push(pair.slice(i + 1));
+  }
+  return out;
+}
+
+async function pageOfItems(db: Db, q: z.infer<typeof itemQuery>, extra: { slugs?: string[]; owner?: string } = {}) {
+  const { items, total } = await listItems(db, {
+    slugs: extra.slugs ?? q.collections,
+    owner: extra.owner,
+    category: q.category,
+    listed: q.status === "listed",
+    sort: q.sort,
+    q: q.q,
+    traits: traitsOf(q.trait),
+    minPrice: q.min,
+    maxPrice: q.max,
+    limit: q.limit,
+    offset: q.offset,
+  });
+  const next = q.offset + items.length;
+  return { items, total, nextOffset: next < total ? next : null };
+}
+
+const activityQuery = z.object({
+  collection: z.string().optional(),
+  kind: z.enum(["sale", "list", "offer", "transfer", "mint"]).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  before: z.coerce.number().int().positive().optional(),
+});
+
+export function catalogRoutes(app: FastifyInstance, db: Db) {
+  app.get("/v1/collections", async (req) => {
+    const q = z.object({ category: category.optional(), verified: bool.optional() }).parse(req.query);
+    return { collections: await listCollections(db, q) };
+  });
+
+  app.get("/v1/collections/:slug", async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    const collection = await getCollection(db, slug);
+    return collection ? { collection } : reply.code(404).send({ error: "collection not found" });
+  });
+
+  app.get("/v1/collections/:slug/items", async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    if (!(await getCollection(db, slug))) return reply.code(404).send({ error: "collection not found" });
+    return pageOfItems(db, itemQuery.parse(req.query), { slugs: [slug] });
+  });
+
+  app.get("/v1/items", async (req) => pageOfItems(db, itemQuery.parse(req.query)));
+
+  app.get("/v1/items/:slug/:id", async (req, reply) => {
+    const p = z.object({ slug: z.string(), id: z.coerce.number().int().nonnegative() }).parse(req.params);
+    const found = await getItem(db, p.slug, p.id);
+    if (!found) return reply.code(404).send({ error: "item not found" });
+    const { activity } = await listActivity(db, { contract: found.contract, tokenId: p.id, limit: 50 });
+    return { ...found, activity };
+  });
+
+  app.get("/v1/activity", async (req) => {
+    const q = activityQuery.parse(req.query);
+    return listActivity(db, { slug: q.collection, kind: q.kind, limit: q.limit, before: q.before });
+  });
+
+  app.get("/v1/drops", async () => ({ drops: await listDrops(db) }));
+
+  app.get("/v1/search", async (req) => {
+    const { q } = z.object({ q: z.string().trim().min(2).max(100) }).parse(req.query);
+    return search(db, q);
+  });
+
+  app.get("/v1/accounts/:address/items", async (req) => {
+    const owner = address.parse((req.params as { address: string }).address);
+    return pageOfItems(db, itemQuery.parse(req.query), { owner });
+  });
+
+  app.get("/v1/accounts/:address/activity", async (req) => {
+    const addr = address.parse((req.params as { address: string }).address);
+    const q = activityQuery.parse(req.query);
+    return listActivity(db, { address: addr, kind: q.kind, limit: q.limit, before: q.before });
+  });
+}
