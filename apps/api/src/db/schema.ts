@@ -100,6 +100,15 @@ export const tokens = pgTable(
     traits: jsonb("traits").$type<TokenTrait[]>().notNull().default(sql`'[]'::jsonb`),
     rank: integer("rank").notNull().default(0),
     units: integer("units"),
+    description: text("description"),
+    /** The full artwork; `media` is the image shown for it. */
+    artifactUri: text("artifact_uri"),
+    mime: text("mime"),
+    creator: text("creator"),
+    royaltyBps: integer("royalty_bps"),
+    maxSupply: bigint("max_supply", { mode: "number" }),
+    /** The creator has frozen the metadata. */
+    frozen: boolean("frozen").notNull().default(false),
     likes: integer("likes").notNull().default(0),
     lastSaleMutez: mutez("last_sale_mutez"),
     createdAt: createdAt(),
@@ -148,7 +157,9 @@ export const offers = pgTable(
     /** Set for item offers only. */
     tokenId: tokenId("token_id"),
     /** Set for trait offers only. */
-    trait: jsonb("trait").$type<{ type: string; value: string }>(),
+    tokenIds: jsonb("token_ids").$type<number[]>(),
+    /** How the bidder chose those tokens, in words ("Material: Jade"). */
+    criteria: text("criteria"),
     bidder: text("bidder").notNull(),
     priceMutez: mutez("price_mutez").notNull(),
     status: text("status").$type<"active" | "accepted" | "cancelled">().notNull().default("active"),
@@ -189,16 +200,64 @@ export const drops = pgTable("drops", {
   name: text("name").notNull(),
   creator: text("creator").notNull(),
   category: text("category").$type<Category>().notNull(),
+  /** The token being sold, and the drop's id in the drops contract. Empty for demo drops. */
   contract: text("contract"),
+  tokenId: tokenId("token_id"),
+  serial: boolean("serial").notNull().default(false),
+  dropsContract: text("drops_contract"),
+  dropId: bigint("drop_id", { mode: "number" }),
+  active: boolean("active").notNull().default(true),
   priceMutez: mutez("price_mutez").notNull(),
   supply: integer("supply").notNull(),
   minted: integer("minted").notNull().default(0),
   perWallet: integer("per_wallet").notNull(),
   startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }),
   media: text("media").notNull(),
   blurb: text("blurb").notNull().default(""),
   display: jsonb("display").$type<{ style: ArtStyle; palette: string[] }>().notNull(),
 });
+
+/** A copy of the on-chain registry of verified addresses, kept by the indexer. */
+export const allowlist = pgTable("allowlist", {
+  address: text("address").primaryKey(),
+  tier: integer("tier").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  blocked: boolean("blocked").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Rent payouts, from the rent contract's events. */
+export const rentDistributions = pgTable(
+  "rent_distributions",
+  {
+    rentContract: text("rent_contract").notNull(),
+    id: bigint("id", { mode: "number" }).notNull(),
+    contract: text("contract").notNull(),
+    tokenId: tokenId("token_id").notNull(),
+    period: text("period").notNull(),
+    snapshotLevel: integer("snapshot_level").notNull(),
+    totalMutez: mutez("total_mutez").notNull(),
+    status: text("status").$type<"open" | "final" | "cancelled" | "closed">().notNull().default("open"),
+    deadline: timestamp("deadline", { withTimezone: true }).notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+    xtzUsd: doublePrecision("xtz_usd"),
+    opHash: text("op_hash"),
+  },
+  (t) => [primaryKey({ columns: [t.rentContract, t.id] }), index("rent_distributions_contract_idx").on(t.contract)],
+);
+
+export const rentShares = pgTable(
+  "rent_shares",
+  {
+    rentContract: text("rent_contract").notNull(),
+    distributionId: bigint("distribution_id", { mode: "number" }).notNull(),
+    holder: text("holder").notNull(),
+    amountMutez: mutez("amount_mutez").notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.rentContract, t.distributionId, t.holder] }), index("rent_shares_holder_idx").on(t.holder)],
+);
 
 /** XTZ/USD by the minute, from the price service (src/rates.ts). */
 export const xtzUsdRates = pgTable("xtz_usd_rates", {

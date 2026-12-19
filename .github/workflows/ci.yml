@@ -44,3 +44,26 @@ jobs:
       - run: python contracts/test_all.py
       - name: Compile for origination
         run: python contracts/build.py all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contracts
+          path: contracts/build
+          retention-days: 3
+
+  e2e:
+    name: End-to-end tests in Chrome
+    needs: [app, contracts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: contracts
+          path: contracts/build
+      - run: npm run test:e2e -w @terrastra/web

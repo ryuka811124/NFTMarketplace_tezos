@@ -101,6 +101,7 @@ async function deploy() {
   const treasury = env.DEPLOY_TREASURY || admin;
   const marketplace = await originate("marketplace", { admin, treasury });
   const studio = await originate("collection", { admin, open: "true", name: "Terrastra Studio" });
+  const gameStudio = await originate("collection", { admin, open: "true", name: "Terrastra Game Studio" });
   const drops = await originate("drops", { admin, treasury });
   const registry = await originate("registry", { admin });
   const rent = await originate("rent", { admin });
@@ -112,12 +113,13 @@ Add to apps/api/.env:
 TEZOS_NETWORK=${network}
 INDEXER_MARKETPLACE=${marketplace}
 STUDIO_CONTRACT=${studio}
+GAME_STUDIO_CONTRACT=${gameStudio}
 DROPS_CONTRACT=${drops}
 REGISTRY_CONTRACT=${registry}
 RENT_CONTRACT=${rent}
 
 Next, the admin (${admin}) must call set_collection on the marketplace for the
-studio contract, with per_token = true, before its tokens can be listed.`);
+two studio contracts, with per_token = true, before their tokens can be listed.`);
 }
 
 await (process.argv.includes("--check") ? check() : deploy());

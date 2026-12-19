@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "./data";
 import { api } from "./api";
-import { disconnectWallet, getBalance, restoreWallet, signMessage, type ConnectedAccount } from "./wallets";
+import { disconnectWallet, getBalance, restoreWallet, signMessage, type ConnectedAccount } from "@/lib/wallets";
 
 export type WalletProvider = string; // wallet display name, e.g. "Temple"
 
@@ -21,6 +21,8 @@ export interface Toast {
   title: string;
   body?: string;
   tone?: "ok" | "info" | "warn";
+  /** Operation hash, shown as a link to the explorer. */
+  op?: string;
 }
 
 export interface MyOffer {
@@ -73,6 +75,8 @@ interface Ctx extends Persisted {
   toggleLike(key: string): void;
   placeOffer(o: Omit<MyOffer, "agoMin">): void;
   addMinted(m: { name: string; seed: number; kind: string }): void;
+  /** Read the wallet's balance again, after an operation. */
+  refreshBalance(): void;
   toast(t: Omit<Toast, "id">): void;
   dismiss(id: number): void;
   /** effective view of an item after local actions (purchases, listings) */
@@ -130,7 +134,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const toast = useCallback((t: Omit<Toast, "id">) => {
     const id = tid.current++;
     setToasts((x) => [...x, { id, ...t }]);
-    setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 4800);
+    setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), t.op ? 12_000 : 4800);
   }, []);
   const dismiss = useCallback((id: number) => setToasts((x) => x.filter((y) => y.id !== id)), []);
 
@@ -196,6 +200,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     [toast, signIn]
   );
+
+  const refreshBalance = useCallback(() => {
+    const address = latest.current.wallet?.address;
+    if (!address) return;
+    getBalance(address)
+      .then((balance) => setS((x) => (x.wallet?.address === address ? { ...x, wallet: { ...x.wallet, balance } } : x)))
+      .catch(() => {});
+  }, []);
 
   const value = useMemo<Ctx>(
     () => ({
@@ -272,6 +284,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       placeOffer: (o) => setS((x) => ({ ...x, offers: [{ ...o, agoMin: 0 }, ...x.offers] })),
       addMinted: (m) => setS((x) => ({ ...x, minted: [m, ...x.minted] })),
       toast,
+      refreshBalance,
       dismiss,
       requireWallet,
       view: (item) => {
@@ -280,7 +293,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ...item, owner: s.wallet?.address ?? item.owner, price: s.listings[item.key] ?? null };
       },
     }),
-    [s, hydrated, toasts, walletOpen, cartOpen, kycOpen, checkout, connect, signIn, toast, dismiss, requireWallet]
+    [s, hydrated, toasts, walletOpen, cartOpen, kycOpen, checkout, connect, signIn, toast, refreshBalance, dismiss, requireWallet]
   );
 
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;

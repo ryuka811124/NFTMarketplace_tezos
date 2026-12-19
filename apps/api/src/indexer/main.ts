@@ -1,35 +1,27 @@
-// `npm run indexer`: index final blocks, refresh stats, wait, repeat.
+// `npm run indexer`: follow the chain in a process of its own. Needs
+// DATABASE_URL: the embedded database can only be opened by the API, which
+// then runs the indexer itself.
 
 import { loadConfig } from "../config";
 import { openDatabase } from "../db/client";
-import { indexOnce, refreshStats } from "./indexer";
-import { tzktClient } from "./tzkt";
+import { ensureStudios, startIndexer } from "../workers";
 
 const config = loadConfig();
-const database = await openDatabase({ url: config.DATABASE_URL, pgliteDir: config.PGLITE_DIR });
+if (!config.DATABASE_URL) {
+  console.error("Set DATABASE_URL to run the indexer on its own. Without it, the API (npm run dev:api) already runs the indexer.");
+  process.exit(1);
+}
+const database = await openDatabase({ url: config.DATABASE_URL });
 await database.migrate();
-const tzkt = tzktClient(config.tzktUrl);
+await ensureStudios(database.db, config);
 const log = (msg: string) => console.log(`[indexer ${new Date().toISOString()}] ${msg}`);
+log(`following ${config.tzktUrl}${config.INDEXER_MARKETPLACE ? `, marketplace ${config.INDEXER_MARKETPLACE}` : ""}`);
+const stopIndexer = startIndexer(database.db, config, log);
 
-let stopping = false;
-const stop = () => (stopping = true);
+const stop = async () => {
+  await stopIndexer();
+  await database.close();
+  process.exit(0);
+};
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
-
-log(`following ${config.tzktUrl}${config.INDEXER_MARKETPLACE ? `, marketplace ${config.INDEXER_MARKETPLACE}` : ""}`);
-while (!stopping) {
-  try {
-    const level = await indexOnce(database.db, tzkt, {
-      marketplace: config.INDEXER_MARKETPLACE,
-      startLevel: config.INDEXER_START_LEVEL,
-      log,
-    });
-    if (level == null) log("no indexed collections or marketplace configured yet");
-    await refreshStats(database.db);
-  } catch (err) {
-    log(`error: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  // Blocks arrive every 6 seconds; poll a little slower than that.
-  for (let waited = 0; waited < config.INDEXER_POLL_MS && !stopping; waited += 500) await new Promise((r) => setTimeout(r, 500));
-}
-await database.close();

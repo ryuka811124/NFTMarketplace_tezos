@@ -22,6 +22,17 @@ const Env = z.object({
   COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   /** The Terrastra marketplace contract the indexer follows. */
   INDEXER_MARKETPLACE: z.string().optional().transform((v) => v || undefined),
+  /** Shared collections where anyone creates tokens: one for art, one for game items. */
+  STUDIO_CONTRACT: z.string().optional().transform((v) => v || undefined),
+  GAME_STUDIO_CONTRACT: z.string().optional().transform((v) => v || undefined),
+  DROPS_CONTRACT: z.string().optional().transform((v) => v || undefined),
+  REGISTRY_CONTRACT: z.string().optional().transform((v) => v || undefined),
+  RENT_CONTRACT: z.string().optional().transform((v) => v || undefined),
+  /**
+   * Run the indexer and the background jobs inside the API process. On by
+   * default with the embedded database, which only one process can open.
+   */
+  EMBED_WORKERS: z.enum(["true", "false"]).optional(),
   /** Marketplace fee in basis points. Must match the contract's fee_bps. */
   MARKET_FEE_BPS: z.coerce.number().int().min(0).max(1000).default(150),
   /** Record XTZ/USD from Coinbase every minute. */
@@ -30,12 +41,13 @@ const Env = z.object({
   INDEXER_POLL_MS: z.coerce.number().int().min(1000).default(10_000),
 });
 
-export type Config = Omit<z.infer<typeof Env>, "COOKIE_SECURE"> & { tzktUrl: string; COOKIE_SECURE: boolean };
+export type Config = Omit<z.infer<typeof Env>, "COOKIE_SECURE" | "EMBED_WORKERS"> & { tzktUrl: string; COOKIE_SECURE: boolean; EMBED_WORKERS: boolean };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = Env.parse(env);
   const tzktUrl =
     parsed.TZKT_URL ?? (parsed.TEZOS_NETWORK === "mainnet" ? "https://api.tzkt.io" : "https://api.shadownet.tzkt.io");
   const COOKIE_SECURE = parsed.COOKIE_SECURE ? parsed.COOKIE_SECURE === "true" : parsed.NODE_ENV === "production";
-  return { ...parsed, tzktUrl, COOKIE_SECURE };
+  const EMBED_WORKERS = parsed.EMBED_WORKERS ? parsed.EMBED_WORKERS === "true" : !parsed.DATABASE_URL;
+  return { ...parsed, tzktUrl, COOKIE_SECURE, EMBED_WORKERS };
 }

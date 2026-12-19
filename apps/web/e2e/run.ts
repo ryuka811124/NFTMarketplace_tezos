@@ -1,0 +1,117 @@
+// End-to-end tests: the built site and the API in a real Chrome, with a test
+// wallet and a stand-in Tezos node. Nothing leaves this machine except the
+// demo photos.
+//
+//   npm run test:e2e -w @terrastra/web            build, then test
+//   npm run test:e2e -w @terrastra/web -- --no-build   reuse the last build
+//
+// Needs the compiled contracts (python contracts/build.py all) and Chrome
+// (CHROME_PATH, or /usr/bin/google-chrome).
+
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { InMemorySigner } from "@taquito/signer";
+import { chromium } from "playwright-core";
+import { CONTRACTS, ON_CHAIN, TEST_KEY } from "./fixture";
+import { startRpc } from "./rpc";
+import { tests } from "./tests";
+
+const WEB = join(__dirname, "..");
+const API = join(WEB, "../api");
+const PORT = { web: 3021, api: 4021, rpc: 4022 };
+const base = `http://localhost:${PORT.web}`;
+const api = `http://localhost:${PORT.api}`;
+const env = {
+  ...process.env,
+  E2E_WALLET: "1",
+  NEXT_PUBLIC_API_URL: api,
+  NEXT_PUBLIC_TEZOS_RPC: `http://localhost:${PORT.rpc}`,
+  NEXT_PUBLIC_TEZOS_NETWORK: "shadownet",
+  NEXT_TELEMETRY_DISABLED: "1",
+};
+
+const children: ChildProcess[] = [];
+const start = (cmd: string, args: string[], cwd: string, extra: Record<string, string> = {}) => {
+  const child = spawn(cmd, args, { cwd, env: { ...env, ...extra }, stdio: process.env.E2E_LOG ? "inherit" : "ignore", detached: true });
+  children.push(child);
+};
+const once = (cmd: string, args: string[], cwd: string) => {
+  const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`${cmd} ${args[0]} failed\n${r.stdout}\n${r.stderr}`.slice(-4000));
+};
+async function up(url: string) {
+  for (let i = 0; i < 60; i++) {
+    if (await fetch(url).then((r) => r.ok, () => false)) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`${url} did not start`);
+}
+
+async function main() {
+  const work = mkdtempSync(join(tmpdir(), "terrastra-e2e-"));
+  let failed = 0;
+  const stopRpc = startRpc(PORT.rpc);
+  let browser;
+  try {
+    const wallet = await new InMemorySigner(TEST_KEY).publicKeyHash();
+    once("npx", ["tsx", "test/e2e-database.ts", join(work, "db"), JSON.stringify({ contracts: CONTRACTS, slug: ON_CHAIN, wallet })], API);
+    if (!process.argv.includes("--no-build") || !existsSync(join(WEB, ".next-e2e"))) once("npx", ["next", "build"], WEB);
+    start("npx", ["tsx", "src/server.ts"], API, {
+      PORT: String(PORT.api),
+      HOST: "127.0.0.1",
+      DATABASE_URL: "",
+      PGLITE_DIR: join(work, "db"),
+      CORS_ORIGINS: base,
+      AUTH_DOMAIN: `localhost:${PORT.web}`,
+      EMBED_WORKERS: "false",
+      RATES_ENABLED: "false",
+      TEZOS_NETWORK: "shadownet",
+      INDEXER_MARKETPLACE: CONTRACTS.market,
+      STUDIO_CONTRACT: CONTRACTS.studio,
+      GAME_STUDIO_CONTRACT: CONTRACTS.game,
+      DROPS_CONTRACT: CONTRACTS.drops,
+      REGISTRY_CONTRACT: CONTRACTS.registry,
+      RENT_CONTRACT: CONTRACTS.rent,
+    });
+    await up(`${api}/health`);
+    start("npx", ["next", "start", "-p", String(PORT.web)], WEB);
+    await up(`${base}/create`);
+
+    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", headless: true });
+    const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
+    for (const [name, test] of Object.entries(tests)) {
+      if (only && !name.includes(only)) continue;
+      const context = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+      const page = await context.newPage();
+      page.setDefaultTimeout(15_000);
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      try {
+        await test({ page, base, api, wallet });
+        if (errors.length) throw new Error(`page errors: ${errors.join("; ").slice(0, 500)}`);
+        console.log(`ok   ${name}`);
+      } catch (err) {
+        failed++;
+        const shot = join(tmpdir(), `terrastra-e2e-${failed}.png`);
+        await page.screenshot({ path: shot }).catch(() => {});
+        console.log(`FAIL ${name}\n     ${(err as Error).message.slice(0, 900)}\n     screenshot: ${shot}`);
+      }
+      await context.close();
+    }
+  } finally {
+    await browser?.close();
+    stopRpc();
+    for (const c of children) if (c.pid) try { process.kill(-c.pid); } catch { /* already gone */ }
+    await new Promise((r) => setTimeout(r, 1000));
+    rmSync(work, { recursive: true, force: true });
+  }
+  console.log(failed ? `${failed} failed` : "all passed");
+  process.exit(failed ? 1 : 0);
+}
+
+void main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

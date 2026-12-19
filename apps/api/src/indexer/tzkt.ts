@@ -54,7 +54,7 @@ export interface Tzkt {
   firstActivity(contract: string): Promise<number | null>;
   transfers(q: { contracts: string[]; fromLevel: number; toLevel: number; afterId?: number; limit: number }): Promise<TzktTransfer[]>;
   tokens(q: { contracts: string[]; fromLevel: number; toLevel: number; afterId?: number; limit: number }): Promise<TzktToken[]>;
-  events(q: { contract: string; fromLevel: number; toLevel: number; afterId?: number; limit: number }): Promise<TzktEvent[]>;
+  events(q: { contracts: string[]; fromLevel: number; toLevel: number; afterId?: number; limit: number }): Promise<TzktEvent[]>;
   operationHashes(ids: number[]): Promise<Map<number, string>>;
   usdQuotes(levels: number[]): Promise<Map<number, number>>;
 }
@@ -110,8 +110,8 @@ export function tzktClient(baseUrl: string, opts: { retries?: number; timeoutMs?
         select: "id,contract,tokenId,metadata,firstLevel,lastLevel",
         limit,
       }),
-    events: ({ contract, fromLevel, toLevel, afterId, limit }) =>
-      get("contracts/events", { contract, ...levelRange(fromLevel, toLevel), "id.gt": afterId, "sort.asc": "id", limit }),
+    events: ({ contracts, fromLevel, toLevel, afterId, limit }) =>
+      get("contracts/events", { "contract.in": contracts.join(","), ...levelRange(fromLevel, toLevel), "id.gt": afterId, "sort.asc": "id", limit }),
     async operationHashes(ids) {
       const out = new Map<number, string>();
       for (let i = 0; i < ids.length; i += 500) {

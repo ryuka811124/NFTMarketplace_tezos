@@ -6,7 +6,9 @@ import Artwork from "@/components/Artwork";
 import { CatBadge, Countdown, Empty, Tez, Usd } from "@/components/ui";
 import { fmtNum, type Drop } from "@/lib/data";
 import { useApi } from "@/lib/use-api";
+import { mintDrop } from "@/lib/calls";
 import { useStore } from "@/lib/store";
+import { useTx } from "@/lib/use-tx";
 
 const hintFor = (d: Drop) => (d.style === "dice" ? "Ember" : d.style === "chess" ? "Queen" : undefined);
 
@@ -22,7 +24,7 @@ export default function DropsView({ initial }: { initial: { drops: Drop[] } | nu
       <h1 className="display text-4xl sm:text-5xl font-bold">Drops</h1>
       <p className="text-muted mt-2 max-w-2xl text-sm">Primary mints from verified creators, game studios and property issuers. Every drop has a fixed supply and a per-wallet limit, and royalties are enforced from the first sale.</p>
 
-      {featured && <FeaturedDrop key={featured.name} d={featured} />}
+      {featured && <FeaturedDrop key={featured.slug + featured.name} d={featured} />}
       {!drops.length && !loading && <div className="mt-8"><Empty title="No drops scheduled" body="New drops appear here as soon as a creator sets one up." /></div>}
 
       {restLive.length > 0 && (
@@ -30,13 +32,13 @@ export default function DropsView({ initial }: { initial: { drops: Drop[] } | nu
           <h2 className="display text-2xl font-bold mt-14 mb-5 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-mint live-dot" /> Minting now
           </h2>
-          <div className="grid md:grid-cols-2 gap-4">{restLive.map((d) => <FeaturedDrop key={d.name} d={d} compact />)}</div>
+          <div className="grid md:grid-cols-2 gap-4">{restLive.map((d) => <FeaturedDrop key={d.slug + d.name} d={d} compact />)}</div>
         </>
       )}
 
       {soon.length > 0 && <h2 className="display text-2xl font-bold mt-14 mb-5">Upcoming</h2>}
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {soon.map((d) => <UpcomingCard key={d.name} d={d} />)}
+        {soon.map((d) => <UpcomingCard key={d.slug + d.name} d={d} />)}
       </div>
     </div>
   );
@@ -45,21 +47,25 @@ export default function DropsView({ initial }: { initial: { drops: Drop[] } | nu
 function FeaturedDrop({ d, compact = false }: { d: Drop; compact?: boolean }) {
   const store = useStore();
   const [qty, setQty] = useState(1);
-  const [minted, setMinted] = useState(d.minted);
-  const [busy, setBusy] = useState(false);
+  const [extra, setExtra] = useState(0); // minted in demo mode, in this browser
+  const [waiting, setWaiting] = useState(false);
+  const tx = useTx();
+  const busy = waiting || tx.busy;
+  const minted = Math.min(d.supply, d.minted + extra);
   const pct = (minted / d.supply) * 100;
   const estate = d.category === "estate";
   const mint = () => {
+    if (d.sale) return void tx.run(`Minted ${qty} × ${d.name}`, mintDrop(d.sale.contract, { dropId: d.sale.dropId, amount: qty, price: d.price }));
     if (estate && !store.verified) {
       store.setKycOpen(true);
       return;
     }
-    setBusy(true);
+    setWaiting(true);
     setTimeout(() => {
-      setBusy(false);
-      setMinted((m) => Math.min(d.supply, m + qty));
+      setWaiting(false);
+      setExtra((m) => m + qty);
       store.toast({ title: `Minted ${qty} × ${d.name}`, body: "Demo mint: nothing was sent to Tezos.", tone: "ok" });
-    }, 1600);
+    }, 700);
   };
   return (
     <div className={`${compact ? "" : "mt-8"} panel overflow-hidden grid ${compact ? "sm:grid-cols-[200px_1fr]" : "lg:grid-cols-[1.1fr_1fr]"}`}>
@@ -109,14 +115,16 @@ function FeaturedDrop({ d, compact = false }: { d: Drop; compact?: boolean }) {
           <button className="btn btn-primary w-full h-12 mt-4 text-[15px]" disabled={busy || minted >= d.supply} onClick={() => store.requireWallet(mint)}>
             {busy ? (
               <>
-                <Loader2 className="w-4 h-4 spin" /> Minting…
+                <Loader2 className="w-4 h-4 spin" /> {tx.label ?? "Minting…"}
               </>
-            ) : estate && store.wallet && !store.verified ? (
+            ) : minted >= d.supply ? (
+              "Sold out"
+            ) : estate && !d.sale && store.wallet && !store.verified ? (
               <>
                 <ShieldCheck className="w-4 h-4" /> Verify to subscribe
               </>
             ) : (
-              `Mint ${qty}`
+              `${d.sale ? "Mint" : "Demo mint"} ${qty}`
             )}
           </button>
           <div className="mt-2 text-[12px] text-dim text-center">Limit {d.perWallet} per wallet{estate ? " · verified investors only" : ""}</div>

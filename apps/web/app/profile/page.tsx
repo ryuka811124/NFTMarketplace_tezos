@@ -6,7 +6,8 @@ import { Copy, ShieldCheck, Wallet } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import { CollectionCard, ItemCard } from "@/components/Cards";
 import { Avatar, CardSkeletons, Empty, Stat, Tez, Usd } from "@/components/ui";
-import type { Page } from "@/lib/api";
+import OfferList from "@/components/OfferList";
+import type { AccountOffer, Page } from "@/lib/api";
 import { useCatalog, useItems } from "@/lib/catalog";
 import { fmtUsd, shortAddr, type ArtStyle } from "@/lib/data";
 import { useStore } from "@/lib/store";
@@ -24,7 +25,8 @@ export default function ProfilePage() {
   // Items bought in demo mode live only in this browser.
   const demo = useItems(s.owned);
   const liked = useItems(s.liked);
-  const offerItems = useItems(s.offers.map((o) => o.key));
+  const made = useApi<{ offers: AccountOffer[] }>(s.wallet ? `/v1/accounts/${s.wallet.address}/offers` : null, { every: 30_000 }).data?.offers ?? [];
+  const received = useApi<{ offers: AccountOffer[] }>(s.wallet ? `/v1/accounts/${s.wallet.address}/offers?side=received` : null, { every: 30_000 }).data?.offers ?? [];
 
   if (!s.hydrated) return <div className="min-h-[60vh]" />;
   if (!s.wallet)
@@ -50,7 +52,7 @@ export default function ProfilePage() {
   }, 0);
   const grid = "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4";
 
-  const counts: Record<Tab, number> = { collected: owned.length, created: s.minted.length, offers: s.offers.length, favorites: s.liked.length, watchlist: s.watch.length };
+  const counts: Record<Tab, number> = { collected: owned.length, created: s.minted.length, offers: s.offers.length + made.length + received.length, favorites: s.liked.length, watchlist: s.watch.length };
 
   return (
     <div>
@@ -130,27 +132,16 @@ export default function ProfilePage() {
               </div>
             ))}
           {tab === "offers" &&
-            (s.offers.length === 0 ? (
-              <Empty title="No offers made" body="Offers you sign on any item show up here." />
+            (counts.offers === 0 ? (
+              <Empty title="No offers" body="Offers you make, and offers on items you hold, show up here." />
             ) : (
-              <div className="panel divide-y divide-line">
-                {s.offers.map((o, i) => {
-                  const it = offerItems.items.find((x) => x.key === o.key);
-                  const c = it && bySlug.get(it.slug);
-                  if (!it || !c) return null;
-                  return (
-                    <Link key={i} href={`/item/${it.slug}/${it.id}`} className="flex items-center gap-4 p-4 hover:bg-card-2">
-                      <span className="w-12 h-12 rounded-lg overflow-hidden shrink-0">
-                        <Artwork w={56} style={c.style} seed={it.seed} photo={it.photo} palette={c.palette} hint={it.traits[0]?.value} className="w-full h-full" />
-                      </span>
-                      <span className="flex-1 min-w-0">
-                        <span className="block font-medium truncate">{it.name}</span>
-                        <span className="text-[12px] text-dim">{c.name} · expires in {o.expires}</span>
-                      </span>
-                      <Tez v={o.amount} compact={false} className="font-semibold" />
-                    </Link>
-                  );
-                })}
+              <div className="space-y-8">
+                <OfferList title="On your items" rows={received} action="accept" />
+                <OfferList title="Made by you" rows={made} action="withdraw" />
+                <OfferList
+                  title="Demo offers, in this browser only"
+                  rows={s.offers.map((o, i) => ({ marketplace: "demo", id: i, kind: "item", criteria: null, bidder: s.wallet!.address, price: o.amount, expiresAt: null, slug: o.key.split(":")[0], itemKey: o.key }))}
+                />
               </div>
             ))}
           {tab === "favorites" &&

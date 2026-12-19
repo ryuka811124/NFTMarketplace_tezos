@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { collectionHistory, collectionTraits, getCollection, getItem, highlights, listActivity, listCollections, listDrops, listItems, search } from "../catalog";
+import { accountOffers, collectionHistory, collectionTraits, getCollection, getItem, highlights, listActivity, listCollections, listDrops, listItems, search, tokenIdsWithTraits } from "../catalog";
 import type { Db } from "../db/client";
 
 const category = z.enum(["estate", "games", "art"]);
@@ -91,6 +91,12 @@ export function catalogRoutes(app: FastifyInstance, db: Db) {
     return { traits: await collectionTraits(db, slug) };
   });
 
+  app.get("/v1/collections/:slug/token-ids", async (req) => {
+    const { slug } = req.params as { slug: string };
+    const { trait } = z.object({ trait: many }).parse(req.query);
+    return tokenIdsWithTraits(db, slug, traitsOf(trait));
+  });
+
   app.get("/v1/highlights", async (req) => {
     const { per } = z.object({ per: z.coerce.number().int().min(1).max(10).default(4) }).parse(req.query);
     return { items: await highlights(db, per) };
@@ -121,6 +127,12 @@ export function catalogRoutes(app: FastifyInstance, db: Db) {
   app.get("/v1/accounts/:address/items", async (req) => {
     const owner = address.parse((req.params as { address: string }).address);
     return pageOfItems(db, itemQuery.parse(req.query), { owner });
+  });
+
+  app.get("/v1/accounts/:address/offers", async (req) => {
+    const addr = address.parse((req.params as { address: string }).address);
+    const { side } = z.object({ side: z.enum(["made", "received"]).default("made") }).parse(req.query);
+    return { offers: await accountOffers(db, addr, side) };
   });
 
   app.get("/v1/accounts/:address/activity", async (req) => {

@@ -2,16 +2,20 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Building2, Check, Clock, FileText, Gamepad2, Heart, Maximize2, Plus, Share2, ShieldCheck, Tag, Users, X } from "lucide-react";
+import { Building2, Check, Clock, FileText, Gamepad2, Heart, Maximize2, Plus, Send, Share2, ShieldCheck, Tag, Users, X } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import CollectionLogo from "@/components/CollectionLogo";
 import ActivityTable from "@/components/ActivityTable";
 import { ItemCard, OwnerChip } from "@/components/Cards";
-import { AreaChart, CatBadge, Empty, Modal, Tez, Usd, Verified } from "@/components/ui";
+import { ListModal, OfferModal, TransferModal } from "@/components/TradeModals";
+import { AreaChart, CatBadge, Empty, Tez, Usd, Verified } from "@/components/ui";
 import type { ItemDetail, Page } from "@/lib/api";
 import { useCatalog, useCollection, useUsd } from "@/lib/catalog";
 import { fmtAgo, shortAddr, type Collection } from "@/lib/data";
+import { acceptOffer, cancelListing, cancelOffer } from "@/lib/calls";
 import { isMine, useStore } from "@/lib/store";
+import { explorerUrl } from "@/lib/tx";
+import { useTx } from "@/lib/use-tx";
 import { useApi } from "@/lib/use-api";
 
 const DAY = 86_400_000;
@@ -48,10 +52,19 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
   const [full, setFull] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const tx = useTx();
   const [range, setRange] = useState(60);
 
   const it = store.view(detail.item);
-  const mine = isMine(store, detail.item);
+  const me = store.wallet?.address;
+  // Units this wallet holds: editions can have several holders.
+  const held = (me && detail.holders.find((h) => h.owner === me)?.amount) || 0;
+  const mine = isMine(store, detail.item) || held > 0;
+  const market = config.contracts.marketplace;
+  const myListing = c.onChain && me ? detail.listings.find((l) => l.seller === me && l.marketplace === market) : undefined;
+  // The cheapest listing is mine: there is nothing for me to buy.
+  const buyable = it.price != null && (c.onChain ? it.listing?.seller !== me : !mine);
   const inCart = store.cart.includes(it.key);
   const liked = store.liked.includes(it.key);
   const sales = useMemo(() => {
@@ -59,8 +72,19 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
     return detail.priceHistory.filter((p) => new Date(p.t).getTime() >= since);
   }, [detail.priceHistory, range]);
   const offers = [
-    ...store.offers.filter((o) => o.key === it.key).map((o, i) => ({ key: `mine-${i}`, price: o.amount, from: "", kind: "item", exp: o.expires, mine: true })),
-    ...detail.offers.map((o) => ({ key: `${o.marketplace}-${o.id}`, price: o.price, from: o.bidder, kind: o.kind, exp: until(o.expiresAt), mine: o.bidder === store.wallet?.address })),
+    ...store.offers
+      .filter((o) => o.key === it.key)
+      .map((o, i) => ({ key: `mine-${i}`, id: 0, real: false, price: o.amount, from: "", covers: "", exp: o.expires, mine: true })),
+    ...detail.offers.map((o) => ({
+      key: `${o.marketplace}-${o.id}`,
+      id: o.id,
+      real: o.marketplace === market,
+      price: o.price,
+      from: o.bidder,
+      covers: o.kind === "collection" ? "any item" : (o.criteria ?? ""),
+      exp: until(o.expiresAt),
+      mine: o.bidder === me,
+    })),
   ].sort((a, b) => b.price - a.price);
   const shown = it.price ?? it.lastSale;
   const last = detail.activity[0];
@@ -132,9 +156,16 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
             </button>
           </div>
 
+          {detail.token.description && <p className="mt-4 text-sm text-muted leading-relaxed whitespace-pre-line">{detail.token.description}</p>}
+          {detail.token.creator && (
+            <div className="mt-3 text-sm text-muted inline-flex items-center gap-2">
+              Created by <OwnerChip addr={detail.token.creator} />
+            </div>
+          )}
+
           {/* price box */}
           <div className="mt-6 panel overflow-hidden">
-            {it.price != null && !mine && it.endsInH > 0 && (
+            {buyable && it.endsInH > 0 && (
               <div className="px-5 py-3 border-b border-line text-[13px] text-muted flex items-center gap-2">
                 <Clock className="w-4 h-4" /> Listing ends in <span className="num text-fg">{Math.floor(it.endsInH / 24)}d {it.endsInH % 24}h</span>
               </div>
@@ -151,19 +182,32 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
                 </div>
               )}
               <div className="mt-5 flex flex-wrap gap-2">
-                {mine ? (
-                  it.price != null ? (
-                    <button className="btn btn-ghost flex-1 h-12" onClick={() => { store.unlist(it.key); store.toast({ title: "Listing cancelled", tone: "info" }); }}>
-                      <X className="w-4 h-4" /> Cancel listing
+                {mine &&
+                  (myListing || (!c.onChain && it.price != null) ? (
+                    <button
+                      className="btn btn-ghost flex-1 h-12"
+                      disabled={tx.busy}
+                      onClick={() => {
+                        if (myListing) return void tx.run("Listing cancelled", cancelListing(market!, myListing.id));
+                        store.unlist(it.key);
+                        store.toast({ title: "Demo listing cancelled", tone: "info" });
+                      }}
+                    >
+                      <X className="w-4 h-4" /> {tx.label ?? "Cancel listing"}
                     </button>
                   ) : (
                     <button className="btn btn-primary flex-1 h-12 text-[15px]" onClick={() => setListOpen(true)}>
                       <Tag className="w-4 h-4" /> List for sale
                     </button>
-                  )
-                ) : (
+                  ))}
+                {mine && c.onChain && (
+                  <button className="btn btn-ghost h-12" onClick={() => setSendOpen(true)}>
+                    <Send className="w-4 h-4" /> Send
+                  </button>
+                )}
+                {(!mine || buyable) && (
                   <>
-                    {it.price != null && (
+                    {buyable && (
                       <>
                         <button className="btn btn-primary flex-1 h-12 text-[15px]" onClick={() => store.requireWallet(() => store.startCheckout([it.key]))}>
                           Buy now
@@ -173,7 +217,7 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
                         </button>
                       </>
                     )}
-                    <button className={`btn ${it.price != null ? "btn-ghost" : "btn-primary"} flex-1 h-12 text-[15px]`} onClick={() => store.requireWallet(() => setOfferOpen(true))}>
+                    <button className={`btn ${buyable ? "btn-ghost" : "btn-primary"} flex-1 h-12 text-[15px]`} onClick={() => store.requireWallet(() => setOfferOpen(true))}>
                       Make offer
                     </button>
                   </>
@@ -255,10 +299,23 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
                   <div key={o.key} className="flex items-center justify-between py-2.5 text-sm">
                     <Tez v={o.price} compact={false} className="font-medium w-28" />
                     <span className="text-dim num w-20"><Usd v={o.price} /></span>
-                    <span className="flex-1 text-muted">{o.mine ? <span className="text-brand">You</span> : <OwnerChip addr={o.from} />}{o.kind === "collection" && <span className="text-dim"> · any item</span>}</span>
+                    <span className="flex-1 text-muted">{o.mine ? <span className="text-brand">You</span> : <OwnerChip addr={o.from} />}{o.covers && <span className="text-dim"> · {o.covers}</span>}</span>
                     <span className="text-dim">{o.exp}</span>
+                    {o.real && o.mine && (
+                      <button className="btn btn-soft h-8 ml-3 text-[12px]" disabled={tx.busy} onClick={() => tx.run("Offer withdrawn", cancelOffer(market!, o.id))}>Withdraw</button>
+                    )}
                     {mine && !o.mine && (
-                      <button className="btn btn-soft h-8 ml-3 text-[12px]" onClick={() => store.toast({ title: "Demo offer", body: "This offer is demo data, so there is nothing to accept on Tezos.", tone: "info" })}>Accept</button>
+                      <button
+                        className="btn btn-soft h-8 ml-3 text-[12px]"
+                        disabled={tx.busy}
+                        onClick={() =>
+                          o.real
+                            ? tx.run(`${it.name} sold for ${o.price} XTZ`, acceptOffer(market!, { offerId: o.id, fa2: c.contract, tokenId: it.id, owner: me!, keepListing: !!myListing }))
+                            : store.toast({ title: "Demo offer", body: "This offer is demo data, so there is nothing to accept on Tezos.", tone: "info" })
+                        }
+                      >
+                        Accept
+                      </button>
                     )}
                   </div>
                 ))}
@@ -270,15 +327,17 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
           <div className="mt-4 panel p-5 text-sm space-y-2.5">
             <div className="label mb-1">Details</div>
             {[
-              ["Contract", shortAddr(c.contract)],
+              ["Contract", c.onChain ? <a key="c" href={explorerUrl(c.contract)} target="_blank" rel="noopener noreferrer" className="text-brand">{shortAddr(c.contract)}</a> : `${shortAddr(c.contract)} (demo)`],
               ["Token ID", String(it.id)],
               ["Token standard", c.category === "estate" ? "FA2 (fungible units)" : "FA2"],
               ["Metadata", "TZIP-21 · IPFS"],
-              ["Creator earnings", `${c.royalty}%`],
+              ["Creator earnings", `${detail.token.royaltyBps != null ? detail.token.royaltyBps / 100 : c.royalty}%`],
+              ...(detail.token.maxSupply != null && detail.token.maxSupply > 1 ? [["Edition", `${detail.holders.reduce((a, h) => a + h.amount, 0)} of ${detail.token.maxSupply} minted`] as const] : []),
+              ...(c.onChain ? [["Metadata changes", detail.token.frozen ? "Frozen" : "Creator can edit"] as const] : []),
               ["Marketplace fee", `${config.feeBps / 100}%`],
               ["Last activity", last ? fmtAgo(last.agoMin) : "—"],
             ].map(([k, v]) => (
-              <div key={k} className="flex justify-between">
+              <div key={String(k)} className="flex justify-between">
                 <span className="text-muted">{k}</span>
                 <span className="num">{v}</span>
               </div>
@@ -307,91 +366,9 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
           <div className="w-full max-w-[min(90vh,90vw)] aspect-square rounded-2xl overflow-hidden">{media}</div>
         </div>
       )}
-      <OfferModal open={offerOpen} onClose={() => setOfferOpen(false)} itemKey={it.key} floor={c.floor} name={it.name} />
-      <ListModal open={listOpen} onClose={() => setListOpen(false)} itemKey={it.key} floor={c.floor} royalty={c.royalty} />
+      <OfferModal open={offerOpen} onClose={() => setOfferOpen(false)} c={c} item={detail.item} />
+      <ListModal open={listOpen} onClose={() => setListOpen(false)} c={c} item={detail.item} held={held} />
+      <TransferModal open={sendOpen} onClose={() => setSendOpen(false)} c={c} item={detail.item} held={held} />
     </div>
-  );
-}
-
-function OfferModal({ open, onClose, itemKey, floor, name }: { open: boolean; onClose: () => void; itemKey: string; floor: number; name: string }) {
-  const store = useStore();
-  const [amt, setAmt] = useState(String(+(floor * 0.92).toFixed(2)));
-  const [exp, setExp] = useState("7 days");
-  const v = parseFloat(amt) || 0;
-  return (
-    <Modal open={open} onClose={onClose} title="Make an offer">
-      <div className="text-sm text-muted -mt-1 mb-4">on <span className="text-fg">{name}</span></div>
-      <label className="label">Offer amount</label>
-      <div className="relative mt-2">
-        <input className="input h-12 text-lg pr-16 num" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" />
-        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-muted text-sm">XTZ</span>
-      </div>
-      <div className="mt-2 flex justify-between text-[12px] text-dim num">
-        <span><Usd v={v} compact={false} /></span>
-        <span>Floor <Tez v={floor} /></span>
-      </div>
-      <div className="mt-2 flex gap-2">
-        {[0.9, 0.95, 1].map((p) => (
-          <button key={p} className="chip" onClick={() => setAmt(String(+(floor * p).toFixed(2)))}>{p === 1 ? "Floor" : `${p * 100}% of floor`}</button>
-        ))}
-      </div>
-      <label className="label block mt-5">Expires in</label>
-      <div className="mt-2 grid grid-cols-4 gap-2">
-        {["1 day", "3 days", "7 days", "30 days"].map((e) => (
-          <button key={e} className="chip justify-center" data-on={exp === e} onClick={() => setExp(e)}>{e}</button>
-        ))}
-      </div>
-      <div className="mt-5 rounded-xl bg-card-2 p-3 text-[12px] text-muted">Your offer is a signed order and nothing is locked in escrow. Your tez only moves if the seller accepts.</div>
-      <button
-        className="btn btn-primary w-full h-12 mt-5"
-        disabled={v <= 0 || v > (store.wallet?.balance ?? 0)}
-        onClick={() => {
-          store.placeOffer({ key: itemKey, amount: v, expires: exp });
-          store.toast({ title: "Offer placed", body: `${v} XTZ · expires in ${exp}`, tone: "ok" });
-          onClose();
-        }}
-      >
-        {v > (store.wallet?.balance ?? 0) ? "Insufficient balance" : "Sign offer"}
-      </button>
-    </Modal>
-  );
-}
-
-function ListModal({ open, onClose, itemKey, floor, royalty }: { open: boolean; onClose: () => void; itemKey: string; floor: number; royalty: number }) {
-  const store = useStore();
-  const [amt, setAmt] = useState(String(floor));
-  const v = parseFloat(amt) || 0;
-  const { feeBps } = useCatalog().config;
-  const fee = v * (feeBps / 10_000), roy = v * (royalty / 100);
-  return (
-    <Modal open={open} onClose={onClose} title="List for sale">
-      <label className="label">Price</label>
-      <div className="relative mt-2">
-        <input className="input h-12 text-lg pr-16 num" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" />
-        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-muted text-sm">XTZ</span>
-      </div>
-      <div className="mt-2 flex gap-2">
-        <button className="chip" onClick={() => setAmt(String(floor))}>Floor</button>
-        <button className="chip" onClick={() => setAmt(String(+(floor * 1.1).toFixed(2)))}>+10%</button>
-      </div>
-      <div className="mt-5 rounded-2xl border border-line p-4 space-y-2 text-sm">
-        <div className="flex justify-between"><span className="text-muted">Listing price</span><Tez v={v} compact={false} /></div>
-        <div className="flex justify-between"><span className="text-muted">Marketplace fee ({feeBps / 100}%)</span><span className="num">−{fee.toFixed(2)}</span></div>
-        <div className="flex justify-between"><span className="text-muted">Creator earnings ({royalty}%)</span><span className="num">−{roy.toFixed(2)}</span></div>
-        <div className="h-px bg-line" />
-        <div className="flex justify-between font-semibold"><span>You receive</span><Tez v={+(v - fee - roy).toFixed(2)} compact={false} /></div>
-      </div>
-      <button
-        className="btn btn-primary w-full h-12 mt-5"
-        disabled={v <= 0}
-        onClick={() => {
-          store.list(itemKey, v);
-          store.toast({ title: "Listed for sale", body: `${v} XTZ`, tone: "ok" });
-          onClose();
-        }}
-      >
-        Sign listing
-      </button>
-    </Modal>
   );
 }

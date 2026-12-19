@@ -2,9 +2,11 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
+import { eq } from "drizzle-orm";
 import { ZodError } from "zod";
 import type { Config } from "./config";
 import type { Database } from "./db/client";
+import { indexerState } from "./db/schema";
 import { accountRoutes } from "./routes/account";
 import { currentRate } from "./rates";
 import { catalogRoutes } from "./routes/catalog";
@@ -39,9 +41,21 @@ export async function buildApp({ config, database }: AppDeps): Promise<FastifyIn
   app.get("/v1/config", async () => ({
     network: config.TEZOS_NETWORK,
     feeBps: config.MARKET_FEE_BPS,
-    contracts: { marketplace: config.INDEXER_MARKETPLACE ?? null },
+    contracts: {
+      marketplace: config.INDEXER_MARKETPLACE ?? null,
+      studio: config.STUDIO_CONTRACT ?? null,
+      gameStudio: config.GAME_STUDIO_CONTRACT ?? null,
+      drops: config.DROPS_CONTRACT ?? null,
+      registry: config.REGISTRY_CONTRACT ?? null,
+      rent: config.RENT_CONTRACT ?? null,
+    },
     xtzUsd: await currentRate(database.db),
   }));
+  /** The last indexed block: an operation included at or before it is in the data. */
+  app.get("/v1/indexer", async () => {
+    const [state] = await database.db.select().from(indexerState).where(eq(indexerState.name, "main"));
+    return { level: state?.level ?? null, updatedAt: state?.updatedAt ?? null };
+  });
   catalogRoutes(app, database.db);
   accountRoutes(app, database.db, config);
   return app;

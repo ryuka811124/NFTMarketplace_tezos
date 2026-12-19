@@ -30,7 +30,14 @@ export const get = <T,>(path: string) => call<T>("GET", path);
 export interface SiteConfig {
   network: "mainnet" | "shadownet";
   feeBps: number;
-  contracts: { marketplace: string | null };
+  contracts: {
+    marketplace: string | null;
+    studio: string | null;
+    gameStudio: string | null;
+    drops: string | null;
+    registry: string | null;
+    rent: string | null;
+  };
   xtzUsd: { usd: number; at: string | null };
 }
 
@@ -52,15 +59,32 @@ export interface ListingRow {
 export interface OfferRow {
   marketplace: string;
   id: number;
-  kind: "item" | "collection";
+  kind: "item" | "collection" | "trait";
+  /** The trait a trait offer asks for, in words. */
+  criteria: string | null;
   bidder: string;
   price: number;
   expiresAt: string | null;
 }
 
+/** An offer in an account's list. */
+export interface AccountOffer extends OfferRow {
+  slug: string;
+  itemKey: string | null;
+}
+
 export interface ItemDetail {
   item: Item;
   contract: string;
+  token: {
+    description: string | null;
+    creator: string | null;
+    royaltyBps: number | null;
+    maxSupply: number | null;
+    frozen: boolean;
+    artifactUri: string | null;
+    mime: string | null;
+  };
   holders: { owner: string; amount: number }[];
   listings: ListingRow[];
   offers: OfferRow[];

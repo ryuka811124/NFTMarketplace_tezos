@@ -7,6 +7,7 @@ import Artwork from "@/components/Artwork";
 import CollectionLogo from "@/components/CollectionLogo";
 import { ItemCard } from "@/components/Cards";
 import ActivityTable from "@/components/ActivityTable";
+import { OfferModal } from "@/components/TradeModals";
 import { AreaChart, Avatar, Bars, CardSkeletons, CatBadge, Empty, Stat, Tez, Verified } from "@/components/ui";
 import type { DayStats, Page } from "@/lib/api";
 import { useCatalog, useCollection } from "@/lib/catalog";
@@ -22,6 +23,7 @@ export default function CollectionView({ initial }: { initial: Collection }) {
   const c = useCollection(initial.slug) ?? initial;
   const store = useStore();
   const [tab, setTab] = useState<Tab>("items");
+  const [offerOpen, setOfferOpen] = useState(false);
   const cheapest = useApi<Page>(`/v1/collections/${c.slug}/items?status=listed&sort=low&limit=20`).data?.items.map(store.view).find((x) => x.price != null && !isMine(store, x));
   const watched = store.watch.includes(c.slug);
 
@@ -75,7 +77,11 @@ export default function CollectionView({ initial }: { initial: Collection }) {
             >
               <Zap className="w-4 h-4" /> Buy floor
             </button>
+            <button className="btn btn-ghost" onClick={() => store.requireWallet(() => setOfferOpen(true))}>
+              Collection offer
+            </button>
           </div>
+          <OfferModal open={offerOpen} onClose={() => setOfferOpen(false)} c={c} />
         </div>
 
         {/* stats band */}
@@ -186,6 +192,7 @@ function Items({ c }: { c: Collection }) {
     return i > 0 ? { [linked!.slice(0, i)]: [linked!.slice(i + 1)] } : {};
   });
   const [sweep, setSweep] = useState(0);
+  const [offerOpen, setOfferOpen] = useState(false);
 
   const facets = useApi<{ traits: { type: string; value: string; count: number; floor: number | null }[] }>(`/v1/collections/${c.slug}/traits`, { ttl: 60_000 }).data?.traits;
   const byType = useMemo(() => {
@@ -231,6 +238,12 @@ function Items({ c }: { c: Collection }) {
               </button>
             )}
           </div>
+          {activeCount > 0 && (
+            <button className="btn btn-soft w-full h-9 text-[13px] mb-3" onClick={() => store.requireWallet(() => setOfferOpen(true))}>
+              Offer on any of these {pages.total}
+            </button>
+          )}
+          <OfferModal open={offerOpen} onClose={() => setOfferOpen(false)} c={c} traits={traits} />
           <div className="space-y-1">
             {byType.map(([type, values]) => (
               <div key={type} className="rounded-xl border border-line">

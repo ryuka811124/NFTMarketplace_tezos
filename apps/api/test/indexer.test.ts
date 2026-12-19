@@ -2,7 +2,9 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import { COLLECTIONS, fakeAddr } from "../src/demo/catalogue";
-import { activity, collections, collectionStats, holdings, indexerState, listings, offers, tokens } from "../src/db/schema";
+import {
+  activity, allowlist, collections, collectionStats, drops, holdings, indexerState, listings, offers, rentDistributions, rentShares, tokens,
+} from "../src/db/schema";
 import { indexOnce, refreshStats } from "../src/indexer/indexer";
 import type { Tzkt, TzktEvent, TzktToken, TzktTransfer } from "../src/indexer/tzkt";
 import { testApp } from "./helpers";
@@ -53,7 +55,7 @@ function fakeTzkt(h = HISTORY): Tzkt & { calls: number } {
     firstActivity: async () => 100,
     transfers: async (q: Parameters<Tzkt["transfers"]>[0]) => (api.calls++, inRange(h.transfers, q)),
     tokens: async (q: Parameters<Tzkt["tokens"]>[0]) => inRange(h.tokens, q),
-    events: async (q: Parameters<Tzkt["events"]>[0]) => inRange(h.events, q),
+    events: async (q: Parameters<Tzkt["events"]>[0]) => inRange(h.events.filter((e) => q.contracts.includes(e.contract.address)), q),
     operationHashes: async (ids: number[]) => new Map(ids.map((id) => [id, `oo${id}`])),
     usdQuotes: async (levels: number[]) => new Map(levels.map((l) => [l, 0.2])),
   };
@@ -76,7 +78,7 @@ describe("chain indexer", () => {
   test("indexes final levels in chunks and stops two levels behind the head", async () => {
     const last = await indexOnce(db(), fakeTzkt(), { marketplace: MARKET, chunk: 3 });
     assert.equal(last, 108);
-    const [state] = await db().select().from(indexerState);
+    const [state] = await db().select().from(indexerState).where(eq(indexerState.name, "main"));
     assert.equal(state.level, 108);
     const pending = await db().select().from(listings).where(and(eq(listings.marketplace, MARKET), eq(listings.id, 2)));
     assert.equal(pending.length, 0, "a listing in a block that is not final yet is not indexed");
@@ -169,5 +171,87 @@ describe("chain indexer", () => {
     await refreshStats(db(), new Date("2026-12-19T12:00:00Z"));
     const [s] = await db().select().from(collectionStats).where(eq(collectionStats.slug, "real-art"));
     assert.equal(s.volTotalMutez, 8_000_000);
+  });
+
+  test("trait offers cover the named tokens, and show on their pages", async () => {
+    const history = {
+      ...HISTORY,
+      head: 120,
+      events: [event(20, 115, "offer", { offer_id: "9", fa2: FA2, token_id: null, token_ids: ["1"], criteria: "Palette: Dusk", bidder: bob, price: "4000000", expiry: null }, 90)],
+    };
+    await indexOnce(db(), fakeTzkt(history), { marketplace: MARKET });
+    const one = (await t.app.inject({ url: "/v1/items/real-art/1" })).json();
+    assert.deepEqual(one.offers[0], { marketplace: MARKET, id: 9, kind: "trait", criteria: "Palette: Dusk", bidder: bob, price: 4, expiresAt: null });
+    assert.equal(one.item.topOffer, 4);
+    const two = (await t.app.inject({ url: "/v1/items/real-art/2" })).json();
+    assert.ok(!two.offers.some((o: { id: number }) => o.id === 9));
+    const ids = (await t.app.inject({ url: "/v1/collections/real-art/token-ids?trait=Palette:Dusk" })).json();
+    assert.deepEqual(ids, { ids: [1], total: 1 });
+    const received = (await t.app.inject({ url: `/v1/accounts/${carol}/offers?side=received` })).json();
+    assert.equal(received.offers[0].id, 9);
+    assert.equal(received.offers[0].itemKey, "real-art:1");
+    const made = (await t.app.inject({ url: `/v1/accounts/${bob}/offers` })).json();
+    assert.equal(made.offers.length, 1);
+  });
+
+  test("drops, the registry and rent are followed, each from its own contract only", async () => {
+    const [DROPS, REGISTRY, RENT] = [3, 4, 5].map((n) => fakeAddr(n, "KT1"));
+    const from = (contract: string, id: number, level: number, tag: string, payload: object) => ({ ...event(id, level, tag, payload, id), contract: { address: contract } });
+    const history = {
+      head: 130,
+      tokens: [token(3, 3, 122, [["Palette", "Dusk"]])],
+      transfers: [{ ...transfer(30, 124, 3, null, alice, 43), amount: "2" }],
+      events: [
+        from(FA2, 40, 121, "create", { token_id: "3", creator: alice, max_supply: "10", royalty_receiver: alice, royalty_bps: "750" }),
+        from(FA2, 41, 121, "buy", { listing_id: "3", buyer: carol, amount: "1", price: "1" }), // an impostor
+        from(DROPS, 42, 122, "drop", { drop_id: "1", fa2: FA2, token_id: "3", serial: false, price: "2000000", supply: "10", per_wallet: "2", start: ts(120), end: null, receiver: alice }),
+        from(DROPS, 43, 124, "drop_mint", { drop_id: "1", buyer: alice, amount: "2", price: "2000000", first_token_id: "3" }),
+        from(REGISTRY, 44, 124, "status", { address: alice, tier: "2", expiry: null }),
+        from(REGISTRY, 45, 125, "blocked", { address: alice, blocked: true }),
+        from(RENT, 46, 125, "rent_open", { id: "1", token: FA2, token_id: "0", period: "2026-11", snapshot_level: "120", total: "9000000", deadline: "2028-01-01T00:00:00Z" }),
+        from(RENT, 47, 126, "rent_share", { id: "1", holder: alice, amount: "4000000" }),
+        from(RENT, 48, 126, "rent_share", { id: "1", holder: bob, amount: "5000000" }),
+        from(RENT, 49, 127, "rent_final", { id: "1" }),
+        from(RENT, 50, 128, "rent_claim", { id: "1", holder: alice, amount: "4000000" }),
+      ],
+    };
+    await indexOnce(db(), fakeTzkt(history as never), { marketplace: MARKET, drops: DROPS, registry: REGISTRY, rent: RENT });
+    const [l] = await db().select().from(listings).where(and(eq(listings.marketplace, MARKET), eq(listings.id, 3)));
+    assert.equal(l.amount, 1, "a buy event from another contract changes nothing");
+    const [tok] = await db().select().from(tokens).where(and(eq(tokens.contract, FA2), eq(tokens.tokenId, 3)));
+    assert.deepEqual([tok.creator, tok.royaltyBps, tok.maxSupply, tok.name], [alice, 750, 10, "Piece 3"]);
+    const [d] = await db().select().from(drops).where(eq(drops.slug, "drop-1"));
+    assert.deepEqual([d.minted, d.supply, d.perWallet, d.priceMutez], [2, 10, 2, 2_000_000]);
+    const [mint] = await db().select().from(activity).where(and(eq(activity.contract, FA2), eq(activity.tokenId, 3)));
+    assert.deepEqual([mint.kind, mint.priceMutez, mint.amount], ["mint", 2_000_000, 2]);
+    const live = (await t.app.inject({ url: "/v1/drops" })).json().drops.find((x: { slug: string }) => x.slug === "drop-1");
+    assert.deepEqual(live.sale, { contract: DROPS, dropId: 1, token: FA2, tokenId: 3, collection: "real-art" });
+    const [status] = await db().select().from(allowlist);
+    assert.deepEqual([status.tier, status.blocked], [2, true]);
+    const [dist] = await db().select().from(rentDistributions);
+    assert.equal(dist.status, "final");
+    const shares = await db().select().from(rentShares);
+    assert.equal(shares.find((s) => s.holder === alice)!.claimedAt != null, true);
+    assert.equal(shares.find((s) => s.holder === bob)!.claimedAt, null);
+  });
+
+  test("a collection added later catches up on its earlier blocks, without counting sales twice", async () => {
+    const late = fakeAddr(9, "KT1");
+    await db().insert(collections).values({
+      slug: "late", contract: late, name: "Late", category: "art", creator: "Ada", creatorAddr: alice, supply: 0, indexed: true,
+      display: { style: "strata", palette: ["#000"], cover: "x", itemNoun: "Piece", traitSpec: {} },
+    });
+    const of = <T extends { contract?: { address: string } }>(x: T) => ({ ...x, contract: { address: late } });
+    const history = {
+      head: 131,
+      tokens: [of(token(60, 1, 103, []))],
+      transfers: [{ ...transfer(61, 103, 1, null, bob, 61), token: { contract: { address: late }, tokenId: "1" } }],
+      events: [],
+    };
+    await indexOnce(db(), fakeTzkt(history), { marketplace: MARKET });
+    const [h] = await db().select().from(holdings).where(eq(holdings.contract, late));
+    assert.equal(h.owner, bob);
+    const sales = await db().select().from(activity).where(and(eq(activity.contract, FA2), eq(activity.opHash, "oo50")));
+    assert.deepEqual(sales.map((s) => s.kind), ["sale"]);
   });
 });

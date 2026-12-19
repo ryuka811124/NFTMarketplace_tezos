@@ -24,7 +24,10 @@ next start fills a new one.
 | `npm run lint` | Type-checks every workspace. |
 | `npm test` | Runs the shared, API and indexer tests (the API tests use an in-memory database). |
 | `npm run build` | Builds the web app. |
-| `npm run indexer` | Follows the chain through TzKT and writes collections, owners, listings, offers and sales to the database. Needs `INDEXER_MARKETPLACE` and collections marked `indexed`. |
+| `npm run indexer` | Follows the chain through TzKT as a separate process and writes collections, owners, listings, offers, drops and sales to the database. Needs `DATABASE_URL`; with the embedded database the API runs the indexer itself. |
+| `npm run test:e2e -w @terrastra/web` | Builds the site and tests it in Chrome with a test wallet and a stand-in Tezos node: buying, listing, offers, transfers, drop mints and sign-in. Run `python contracts/build.py all` first. |
+| `npm run check:calls -w @terrastra/web` | Checks every contract call the site can send against the compiled contracts, on a test node. Sends nothing. Run `python contracts/build.py all` first. |
+| `npm run deploy:check -w @terrastra/api` | Type-checks the compiled contracts on a test node. `npm run deploy` originates them: see [contracts/README.md](contracts/README.md). |
 | `npm run test:contracts` | Runs the contract scenarios. Needs SmartPy: see [contracts/README.md](contracts/README.md). |
 
 ### Layout
@@ -50,7 +53,7 @@ Terrastra is a marketplace on Tezos for three kinds of on-chain assets:
 
 The front end is nearly complete. It covers browsing and search, collections and item pages, the cart and checkout, offers, drops, minting and property tokenization forms, the profile and portfolio pages, and live token prices with charts.
 
-Wallets now connect through Beacon, and signing in with the wallet ties profiles, watchlists and likes to the address. The API, the chain indexer and the marketplace contract are built and tested, and every page reads its data from the API, but the contract is not yet deployed and purchases are not yet sent to the Tezos network. Token prices are live.
+Wallets now connect through Beacon, and signing in with the wallet ties profiles, watchlists and likes to the address. The API, the chain indexer and the contracts are built and tested, and every page reads its data from the API. Buying, listing, offers, transfers and drop mints are sent to the wallet for items in an on-chain collection, once the contracts are deployed and their addresses are in `apps/api/.env`. The contracts are not yet deployed or audited, so the demo catalogue is what the site shows today. Token prices are live.
 
 ## Terrastra and the Terraloom ecosystem
 

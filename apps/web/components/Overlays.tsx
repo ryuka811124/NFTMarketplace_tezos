@@ -7,7 +7,10 @@ import Artwork from "./Artwork";
 import { Modal, Tez, Usd } from "./ui";
 import { useCatalog, useItems } from "@/lib/catalog";
 import type { Collection, Item } from "@/lib/data";
+import { buy } from "@/lib/calls";
 import { useStore } from "@/lib/store";
+import { explorerUrl } from "@/lib/tx";
+import { useTx } from "@/lib/use-tx";
 
 interface Line {
   c: Collection;
@@ -155,35 +158,57 @@ export function CartDrawer() {
 /* ------------------------------------------------------------ Checkout -- */
 type Phase = "review" | "busy" | "done";
 
+/** A listing on the Terrastra contract. Anything else is demo data. */
+const isReal = (l: Line, market: string | null) => !!market && l.it.listing?.marketplace === market;
+
 export function CheckoutModal() {
   const s = useStore();
   const [phase, setPhase] = useState<Phase>("review");
   const [bought, setBought] = useState<Line[]>([]);
+  const [amounts, setAmounts] = useState<Record<string, number>>({});
+  const [op, setOp] = useState<string | null>(null);
+  const tx = useTx();
+  const { marketplace: market } = useCatalog().config.contracts;
   const all = useLines(s.checkout ?? []);
   const lines = all.lines.filter((l) => l.it.price != null);
-  const subtotal = lines.reduce((a, l) => a + l.it.price!, 0);
-  const needsKyc = lines.some((l) => l.c.category === "estate") && !s.verified;
-  const royalties = lines.reduce((a, l) => a + l.it.price! * (l.c.royalty / 100), 0);
+  const real = lines.filter((l) => isReal(l, market));
+  const demo = lines.filter((l) => !isReal(l, market));
+  // Real editions are priced per unit; a demo lot is one price for the lot.
+  const units = (l: Line) => (isReal(l, market) ? Math.min(amounts[l.it.key] ?? 1, l.it.listing!.amount) : 1);
+  const subtotal = lines.reduce((a, l) => a + l.it.price! * units(l), 0);
+  const needsKyc = demo.some((l) => l.c.category === "estate") && !s.verified;
+  const royalties = lines.reduce((a, l) => a + l.it.price! * units(l) * (l.c.royalty / 100), 0);
+  const short = real.length > 0 && (s.wallet?.balance ?? 0) < real.reduce((a, l) => a + l.it.price! * units(l), 0);
 
   useEffect(() => {
-    if (s.checkout) setPhase("review");
+    if (!s.checkout) return;
+    setPhase("review");
+    setAmounts({});
+    setOp(null);
   }, [s.checkout]);
 
-  useEffect(() => {
-    if (phase !== "busy") return;
-    const t = setTimeout(() => {
-      setBought(lines);
-      s.completePurchase(lines.map((l) => l.it.key));
-      setPhase("done");
-    }, 900);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
+  const confirm = async () => {
+    setPhase("busy");
+    if (real.length) {
+      const hash = await tx.run(
+        real.length > 1 ? `${real.length} items bought` : `${real[0].it.name} bought`,
+        buy(market!, real.map((l) => ({ listingId: l.it.listing!.id, amount: units(l), price: l.it.price! }))),
+      );
+      if (!hash) return setPhase("review");
+      setOp(hash);
+      real.forEach((l) => s.removeFromCart(l.it.key));
+    } else {
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    setBought(lines);
+    if (demo.length) s.completePurchase(demo.map((l) => l.it.key));
+    setPhase("done");
+  };
 
   const close = () => phase !== "busy" && s.closeCheckout();
 
   return (
-    <Modal open={!!s.checkout} onClose={close} title={phase === "done" ? "Demo purchase saved" : lines.length > 1 ? `Buy ${lines.length} items` : "Complete purchase"}>
+    <Modal open={!!s.checkout} onClose={close} title={phase === "done" ? (op ? (bought.length > 1 ? "You own them" : "You own it") : "Demo purchase saved") : lines.length > 1 ? `Buy ${lines.length} items` : "Complete purchase"}>
       {phase === "done" ? (
         <div className="text-center">
           <div className="flex justify-center -space-x-6 my-2">
@@ -195,7 +220,16 @@ export function CheckoutModal() {
           </div>
           <CheckCircle2 className="w-9 h-9 text-mint mx-auto mt-4" />
           <p className="text-sm text-muted mt-2">
-            {bought.length > 1 ? "These items are" : "This item is"} sample data, so nothing was sent to Tezos and no tez moved. Your profile shows the result in this browser.
+            {op ? (
+              <>
+                The payment, royalty and transfer settled in one operation.{" "}
+                <a href={explorerUrl(op)} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-2">
+                  See it on the explorer
+                </a>
+              </>
+            ) : (
+              <>{bought.length > 1 ? "These items are" : "This item is"} sample data, so nothing was sent to Tezos and no tez moved. Your profile shows the result in this browser.</>
+            )}
           </p>
           <div className="grid grid-cols-2 gap-2 mt-5">
             <button className="btn btn-ghost" onClick={s.closeCheckout}>
@@ -218,7 +252,22 @@ export function CheckoutModal() {
                   <div className="text-sm font-medium truncate">{it.name}</div>
                   <div className="text-[12px] text-dim truncate">{c.name}</div>
                 </div>
-                <Tez v={it.price} className="text-sm font-semibold" />
+                {isReal({ c, it }, market) && it.listing!.amount > 1 && (
+                  <label className="text-[12px] text-dim flex items-center gap-1.5">
+                    Units
+                    <input
+                      type="number"
+                      min={1}
+                      max={it.listing!.amount}
+                      value={units({ c, it })}
+                      disabled={phase !== "review"}
+                      onChange={(e) => setAmounts((x) => ({ ...x, [it.key]: Math.max(1, Math.min(it.listing!.amount, Math.floor(+e.target.value) || 1)) }))}
+                      className="input h-8 w-16 px-2 num"
+                      aria-label={`Units of ${it.name}`}
+                    />
+                  </label>
+                )}
+                <Tez v={it.price! * units({ c, it })} className="text-sm font-semibold" />
               </div>
             ))}
           </div>
@@ -249,11 +298,27 @@ export function CheckoutModal() {
             </div>
           ) : (
             <>
-              {lines.length > 0 && (
-                <p className="mt-4 rounded-xl bg-card-2 p-3 text-[13px] text-muted">Demo listing: the purchase is simulated in this browser and your wallet is not asked to sign.</p>
+              {demo.length > 0 && (
+                <p className="mt-4 rounded-xl bg-card-2 p-3 text-[13px] text-muted">
+                  {real.length
+                    ? `${demo.length} of these ${demo.length === 1 ? "is a demo listing" : "are demo listings"}: buying ${demo.length === 1 ? "it" : "them"} is simulated and not part of the amount your wallet signs.`
+                    : "Demo listing: the purchase is simulated in this browser and your wallet is not asked to sign."}
+                </p>
               )}
-              <button className="btn btn-primary w-full h-12 mt-4 text-[15px]" disabled={phase !== "review" || lines.length === 0} onClick={() => setPhase("busy")}>
-                {phase === "busy" || all.loading ? <Loader2 className="w-4 h-4 spin" /> : lines.length === 0 ? "No longer for sale" : "Confirm demo purchase"}
+              <button className="btn btn-primary w-full h-12 mt-4 text-[15px]" disabled={phase !== "review" || lines.length === 0 || short} onClick={confirm}>
+                {phase === "busy" || all.loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 spin" /> {tx.label}
+                  </>
+                ) : lines.length === 0 ? (
+                  "No longer for sale"
+                ) : short ? (
+                  "Not enough tez in this wallet"
+                ) : real.length ? (
+                  "Confirm purchase"
+                ) : (
+                  "Confirm demo purchase"
+                )}
               </button>
             </>
           )}
@@ -285,6 +350,11 @@ export function Toasts() {
           <div className="flex-1 min-w-0">
             <div className="text-sm font-medium">{t.title}</div>
             {t.body && <div className="text-[13px] text-muted mt-0.5">{t.body}</div>}
+            {t.op && (
+              <a href={explorerUrl(t.op)} target="_blank" rel="noopener noreferrer" className="text-[13px] text-brand underline underline-offset-2">
+                See the operation
+              </a>
+            )}
           </div>
           <button onClick={() => s.dismiss(t.id)} className="text-dim hover:text-fg" aria-label="Dismiss">
             <X className="w-4 h-4" />

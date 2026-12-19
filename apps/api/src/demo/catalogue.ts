@@ -46,7 +46,7 @@ function series(seed: number, n: number, base: number, vol: number, drift = 0) {
 
 /* ------------------------------------------------------- Collections -- */
 
-type Seed = Omit<Collection, "spark" | "contract" | "creatorAddr" | "cover"> & { sparkDrift?: number };
+type Seed = Omit<Collection, "onChain" | "spark" | "contract" | "creatorAddr" | "cover"> & { sparkDrift?: number };
 
 const SEEDS: Seed[] = [
   // ------------------------------------------------------------ Estate
@@ -573,6 +573,7 @@ export const COLLECTIONS: Collection[] = SEEDS.map((seed) => {
   return {
     ...s,
     cover: NFT_PHOTOS[s.slug][0],
+    onChain: false,
     creatorAddr: fakeAddr(h + 7),
     contract: fakeAddr(h + 13, "KT1"),
     spark: series(h, 24, s.floor, 0.06, drift),

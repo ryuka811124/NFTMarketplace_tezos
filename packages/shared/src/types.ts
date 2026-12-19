@@ -86,6 +86,8 @@ export interface Collection {
   game?: GameInfo;
   traitSpec: Record<string, string[]>;
   itemNoun: string;
+  /** A real contract followed by the indexer, rather than demo data. */
+  onChain: boolean;
 }
 
 export interface Trait {
@@ -156,4 +158,7 @@ export interface Drop {
   photo: string;
   blurb: string;
   perWallet: number;
+  endsInSec?: number;
+  /** Set for real drops: what a mint operation refers to. */
+  sale?: { contract: string; dropId: number; token: string; tokenId: number; collection: string | null };
 }
