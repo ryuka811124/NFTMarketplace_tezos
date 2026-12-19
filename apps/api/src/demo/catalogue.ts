@@ -1,17 +1,13 @@
-// Mock data layer. Everything is deterministic (seeded) so server and client
-// render identical markup. Replace with an indexer (TzKT / custom) in production.
+// The demo catalogue: deterministic (seeded) collections, items, activity and
+// drops. It exists only to fill an empty database (db/seed.ts) so the API and
+// the site can be run before any contract is live.
 
+import { hashStr, mulberry32, type Activity as ApiActivity, type ActivityKind, type Collection as ApiCollection, type Drop, type Item } from "@terrastra/shared";
+
+type Collection = Omit<ApiCollection, "periods">;
+type Activity = Omit<ApiActivity, "id" | "ts" | "amount" | "item">;
 import { DROP_PHOTOS, NFT_PHOTOS } from "./photos";
-export { DROP_PHOTOS, NFT_PHOTOS, WORLD_PHOTOS, photoUrl } from "./photos";
-
-export type Category = "estate" | "games" | "art";
-
-// Style of the generated fallback artwork (shown if a photo cannot load).
-export type ArtStyle =
-  | "tower" | "house" | "lofts" | "mixed" | "villa"       // estate
-  | "dice" | "board" | "chess" | "pass" | "avatar"        // games
-  | "strata" | "bauhaus" | "solar" | "flow" | "sculpt" | "photo"; // art
-
+export { DROP_PHOTOS, NFT_PHOTOS };
 
 // Reference XTZ/USD rate for converting the mock tez prices. The home page and
 // header show the live rate from Coinbase (see lib/market.ts).
@@ -19,137 +15,8 @@ export const XTZ_USD = 0.22;
 // The mock estate prices were authored at 0.92 USD per tez. Scale them so the
 // USD value of a property lot stays the same at the reference rate.
 const ESTATE_RATE_ADJ = 0.92 / XTZ_USD;
-export const MARKET_FEE = 0.015; // 1.5% marketplace fee (to be confirmed)
-
-export const CATEGORY_META: Record<Category, { label: string; short: string; blurb: string; color: string }> = {
-  estate: {
-    label: "Real Estate",
-    short: "Estate",
-    blurb: "Fractional property interests issued as FA2 tokens. Each property sits in its own SPV, and rent is paid on-chain.",
-    color: "var(--sand)",
-  },
-  games: {
-    label: "Games",
-    short: "Games",
-    blurb: "Avatars, dice, boards, chess sets and season passes you can use in Liquen Arena matches.",
-    color: "var(--violet)",
-  },
-  art: {
-    label: "Art",
-    short: "Art",
-    blurb: "Generative editions, 3D sculpture, photography and 1/1s, with TZIP-21 provenance and royalties on every resale.",
-    color: "var(--brand)",
-  },
-};
-
-export interface EstateInfo {
-  location: string;
-  type: string;
-  valuationUsd: number;
-  targetYield: number;
-  minInvestUsd: number;
-  unitPriceUsd: number;
-  totalUnits: number;
-  fundedPct: number;
-  spv: string;
-  distributions: string;
-  occupancy: number;
-}
-
-export interface GameInfo {
-  game: string;
-  utility: string;
-}
-
-export interface Collection {
-  slug: string;
-  name: string;
-  category: Category;
-  style: ArtStyle;
-  palette: string[];
-  /** Banner photo id (see lib/photos.ts). */
-  cover: string;
-  creator: string;
-  creatorAddr: string;
-  verified: boolean;
-  description: string;
-  contract: string;
-  supply: number;
-  owners: number;
-  floor: number;      // tez
-  floorChange: number; // % 1d
-  topOffer: number;   // tez
-  vol1d: number;      // tez
-  volTotal: number;   // tez
-  sales1d: number;
-  listedPct: number;
-  royalty: number;    // %
-  spark: number[];
-  badge?: "new" | "hot";
-  estate?: EstateInfo;
-  game?: GameInfo;
-  traitSpec: Record<string, string[]>;
-  itemNoun: string;
-}
-
-export interface Trait {
-  type: string;
-  value: string;
-  rarity: number; // % of supply
-}
-
-export interface Item {
-  key: string; // slug:id
-  id: number;
-  slug: string;
-  name: string;
-  seed: number;
-  /** Photo id, unique across the site. */
-  photo: string;
-  traits: Trait[];
-  price: number | null;
-  lastSale: number | null;
-  topOffer: number | null;
-  owner: string;
-  rank: number;
-  likes: number;
-  endsInH: number;
-  units?: number;
-}
-
-export type ActivityKind = "sale" | "list" | "offer" | "transfer" | "mint";
-
-export interface Activity {
-  kind: ActivityKind;
-  slug: string;
-  itemId: number;
-  price: number | null;
-  from: string;
-  to: string;
-  agoMin: number;
-}
 
 /* ------------------------------------------------------------ PRNG ---- */
-
-export function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function hashStr(s: string) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 export function fakeAddr(seed: number, prefix = "tz1") {
@@ -833,22 +700,6 @@ export function volumeHistory(seed: number, base: number, points = 30) {
 
 /* -------------------------------------------------------------- Drops -- */
 
-export interface Drop {
-  slug: string;
-  name: string;
-  creator: string;
-  category: Category;
-  style: ArtStyle;
-  palette: string[];
-  price: number;
-  supply: number;
-  minted: number;
-  startsInSec: number; // <=0 means live
-  photo: string;
-  blurb: string;
-  perWallet: number;
-}
-
 const DROP_SEEDS: Omit<Drop, "photo">[] = [
   {
     slug: "liquen-dice-forge",
@@ -942,31 +793,3 @@ export const DROPS: Drop[] = DROP_SEEDS.map((d) => ({
   price: d.category === "estate" ? Math.round(d.price * ESTATE_RATE_ADJ) : d.price,
 }));
 
-/* ---------------------------------------------------------- Helpers -- */
-
-export function tezToUsd(t: number) {
-  return t * XTZ_USD;
-}
-
-export function fmtNum(n: number, max = 2) {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(n >= 10_000_000 ? 1 : 2).replace(/\.0+$/, "") + "M";
-  if (n >= 10_000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "K";
-  return n.toLocaleString("en-US", { maximumFractionDigits: max });
-}
-
-export function fmtUsd(n: number, compact = true) {
-  if (compact && n >= 10_000) return "$" + fmtNum(n);
-  return "$" + n.toLocaleString("en-US", { maximumFractionDigits: n < 100 ? 2 : 0 });
-}
-
-export function shortAddr(a: string) {
-  return a.length > 12 ? `${a.slice(0, 5)}…${a.slice(-4)}` : a;
-}
-
-export function fmtAgo(min: number) {
-  if (min < 60) return `${min}m ago`;
-  if (min < 1440) return `${Math.floor(min / 60)}h ago`;
-  return `${Math.floor(min / 1440)}d ago`;
-}
-
-export const timeframeMult: Record<string, number> = { "1h": 0.06, "1d": 1, "7d": 6.3, "30d": 24.8 };

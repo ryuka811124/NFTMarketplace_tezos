@@ -5,7 +5,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LogOut, Menu, Moon, Search, ShieldCheck, ShoppingBag, Sun, User, Wallet, X } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { allItems, COLLECTIONS, getCollection, shortAddr } from "@/lib/data";
+import { useCatalog } from "@/lib/catalog";
+import { shortAddr, type Collection, type Item } from "@/lib/data";
+import { useApi } from "@/lib/use-api";
 import { useMarkets } from "@/lib/market";
 import { LivePrice, Pct } from "./Market";
 import Artwork from "./Artwork";
@@ -83,14 +85,23 @@ function SearchBox({ onNavigate }: { onNavigate?: () => void }) {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
-  const res = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return { cols: COLLECTIONS.filter((c) => c.badge === "hot"), items: [] as ReturnType<typeof allItems> };
-    return {
-      cols: COLLECTIONS.filter((c) => (c.name + c.creator + (c.estate?.location ?? "")).toLowerCase().includes(s)).slice(0, 5),
-      items: allItems().filter((i) => i.name.toLowerCase().includes(s) || i.traits.some((t) => t.value.toLowerCase() === s)).slice(0, 5),
-    };
+  const { collections, bySlug } = useCatalog();
+  const [asked, setAsked] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setAsked(q.trim()), 180);
+    return () => clearTimeout(t);
   }, [q]);
+  const found = useApi<{ collections: Collection[]; items: Item[]; creators: { name: string; address: string }[] }>(
+    asked.length >= 2 ? `/v1/search?q=${encodeURIComponent(asked)}` : null,
+    { ttl: 60_000 },
+  ).data;
+  const res = useMemo(() => {
+    if (q.trim().length < 2) {
+      const hot = collections.filter((c) => c.badge === "hot");
+      return { cols: (hot.length ? hot : collections).slice(0, 5), items: [] as Item[] };
+    }
+    return { cols: found?.collections ?? [], items: (found?.items ?? []).slice(0, 5) };
+  }, [q, found, collections]);
   const go = (href: string) => {
     setOpen(false);
     setQ("");
@@ -136,7 +147,8 @@ function SearchBox({ onNavigate }: { onNavigate?: () => void }) {
           ))}
           {res.items.length > 0 && <div className="label px-2 pt-3 pb-2">Items</div>}
           {res.items.map((it) => {
-            const c = getCollection(it.slug)!;
+            const c = bySlug.get(it.slug);
+            if (!c) return null;
             return (
               <button key={it.key} onMouseDown={() => go(`/item/${it.slug}/${it.id}`)} className="w-full flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-card-2 text-left">
                 <span className="w-9 h-9 rounded-lg overflow-hidden shrink-0">

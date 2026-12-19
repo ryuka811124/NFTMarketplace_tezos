@@ -321,7 +321,8 @@ export async function refreshRarity(db: Db, contract: string) {
  * Recompute market figures for indexed collections from indexed data:
  * 24-hour volume and sales, total volume, owners, listed share, the change in
  * floor against yesterday's sparkline point, and today's floor as the last
- * sparkline point (one point per UTC day, 30 days kept).
+ * sparkline point (one point per UTC day, 30 days kept). The same figures go
+ * into collection_stats_daily, which keeps every day for charts.
  */
 export async function refreshStats(db: Db, now = new Date()) {
   const cols = await db.select().from(collections).where(eq(collections.indexed, true));
@@ -369,6 +370,13 @@ export async function refreshStats(db: Db, now = new Date()) {
       ON CONFLICT (slug) DO UPDATE SET vol_1d_mutez = excluded.vol_1d_mutez, sales_1d = excluded.sales_1d,
         vol_total_mutez = excluded.vol_total_mutez, owners = excluded.owners, listed_pct = excluded.listed_pct,
         floor_change_pct = excluded.floor_change_pct, spark = excluded.spark, updated_at = excluded.updated_at`);
+    const today = now.toISOString().slice(0, 10);
+    await db.execute(sql`
+      INSERT INTO collection_stats_daily (slug, day, floor_mutez, vol_mutez, sales, owners, listed_pct)
+      SELECT ${c.slug}, ${today}::date, ${row.floor}::bigint, coalesce(sum(price_mutez * amount), 0), count(*)::int, ${row.owners}::int, ${values.listedPct}::float8
+      FROM activity WHERE contract = ${c.contract} AND kind = 'sale' AND (ts AT TIME ZONE 'utc')::date = ${today}::date
+      ON CONFLICT (slug, day) DO UPDATE SET floor_mutez = excluded.floor_mutez, vol_mutez = excluded.vol_mutez,
+        sales = excluded.sales, owners = excluded.owners, listed_pct = excluded.listed_pct`);
   }
 }
 

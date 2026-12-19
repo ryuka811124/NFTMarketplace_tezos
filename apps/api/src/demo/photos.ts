@@ -4,8 +4,8 @@
 //
 // Every photo is used exactly once across the whole site: index 0 of each
 // collection is its banner, the rest are its tokens in order. Drops and the
-// home-page category panels have their own photos. Keep every id unique when
-// editing; the shared package's tests fail on a duplicate.
+// home-page category panels (apps/web/lib/photos.ts) have their own photos. Keep
+// every id unique when editing; test/demo.test.ts fails on a duplicate.
 
 export const NFT_PHOTOS: Record<string, string[]> = {
   "cascade-house": [
@@ -112,14 +112,3 @@ export const DROP_PHOTOS: Record<string, string> = {
   "solar-liturgy": "1762716514222-996318bb41a7",
   "arena-avatars": "1741894785509-d87c84bdc275",
 };
-
-/** Home page "three worlds" panels. */
-export const WORLD_PHOTOS = {
-  estate: "1513584684374-8bab748fbf90",
-  games: "1528870884180-5649b20f6435",
-  art: "1617791160505-6f00504e3519",
-} as const;
-
-export function photoUrl(id: string, w = 640) {
-  return `https://images.unsplash.com/photo-${id}?w=${w}&q=72&auto=format&fit=crop`;
-}

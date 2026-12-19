@@ -1,16 +1,19 @@
-// Loads the demo catalogue (the same one the front end ships) into an empty
+// Loads the demo catalogue (src/demo) into an empty
 // database, so the API serves real queries before any contract is live.
 // On a database the indexer fills, leave SEED_DEMO off.
 
 import { pathToFileURL } from "node:url";
 import { sql } from "drizzle-orm";
-import { COLLECTIONS, DROPS, fakeAddr, fakeOpHash, getActivity, getItems, hashStr, XTZ_USD } from "@terrastra/shared";
+import { COLLECTIONS, DROPS, fakeAddr, fakeOpHash, getActivity, getItems, priceHistory, volumeHistory, XTZ_USD } from "../demo/catalogue";
+import { hashStr, mulberry32 } from "@terrastra/shared";
 import type { Db } from "./client";
-import { activity, collectionStats, collections, drops, holdings, listings, offers, tokens } from "./schema";
+import { activity, collectionStats, collectionStatsDaily, collections, drops, holdings, listings, offers, tokens } from "./schema";
 
 export const toMutez = (tez: number) => Math.round(tez * 1_000_000);
 /** Seeded listings and offers belong to no contract. */
 export const DEMO_MARKETPLACE = "demo";
+
+export const utcDay = (d: Date) => d.toISOString().slice(0, 10);
 
 export async function isEmpty(db: Db) {
   const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(collections);
@@ -57,6 +60,24 @@ export async function seedDemo(db: Db, now = new Date()) {
         listedPct: c.listedPct,
         spark: c.spark,
       });
+      // Ninety days of history, ending on today's figures.
+      const floors = priceHistory(c.slug.length * 77, c.floor, 90);
+      const volumes = volumeHistory(c.slug.length * 13, c.vol1d, 90);
+      const scale = c.floor / floors[floors.length - 1];
+      await tx.insert(collectionStatsDaily).values(
+        floors.map((f, i) => {
+          const today = i === floors.length - 1;
+          return {
+            slug: c.slug,
+            day: utcDay(minutesAgo((floors.length - 1 - i) * 1440)),
+            floorMutez: toMutez(f * scale),
+            volMutez: toMutez(today ? c.vol1d : volumes[i]),
+            sales: today ? c.sales1d : Math.max(1, Math.round((volumes[i] / c.vol1d) * c.sales1d)),
+            owners: c.owners,
+            listedPct: c.listedPct,
+          };
+        }),
+      );
       // The best collection-wide offer is what the explore table shows.
       await tx.insert(offers).values({
         marketplace: DEMO_MARKETPLACE,
@@ -118,10 +139,38 @@ export async function seedDemo(db: Db, now = new Date()) {
           })),
         );
       }
+      // Older sales, so every item that has sold has a price history. The last
+      // one is the item's last sale.
+      const past = items.flatMap((it) => {
+        if (it.lastSale == null) return [];
+        const r = mulberry32(it.seed);
+        const n = 2 + Math.floor(r() * 5);
+        return Array.from({ length: n }, (_, i) => ({
+          opHash: fakeOpHash(it.seed + i + 1),
+          ts: minutesAgo(Math.round((4 + (n - 1 - i) * (80 / n) + r() * 5) * 1440)),
+          kind: "sale" as const,
+          contract: c.contract,
+          tokenId: it.id,
+          fromAddr: fakeAddr(it.seed + i),
+          toAddr: i === n - 1 ? it.owner : fakeAddr(it.seed + i + 1),
+          priceMutez: toMutez(i === n - 1 ? it.lastSale! : it.lastSale! * (0.7 + r() * 0.35)),
+          xtzUsd: XTZ_USD,
+        }));
+      });
+      if (past.length) await tx.insert(activity).values(past.sort((a, b) => a.ts.getTime() - b.ts.getTime()));
       const events = getActivity(c.slug, 30);
+      // Newest first: an item's latest sale or transfer went to its owner.
+      const ownerOf = new Map(items.map((it) => [it.id, it.owner]));
+      const settled = new Set<number>();
+      for (const a of events) {
+        if ((a.kind !== "sale" && a.kind !== "transfer") || settled.has(a.itemId)) continue;
+        settled.add(a.itemId);
+        a.to = ownerOf.get(a.itemId) ?? a.to;
+      }
       if (events.length) {
         await tx.insert(activity).values(
-          events.map((a, i) => ({
+          // Oldest first, so ids and times run the same way.
+          events.reverse().map((a, i) => ({
             opHash: fakeOpHash(hashStr(c.slug) + i),
             ts: minutesAgo(a.agoMin),
             kind: a.kind,

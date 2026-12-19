@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BadgeCheck, X } from "lucide-react";
-import { CATEGORY_META, fmtNum, fmtUsd, hashStr, mulberry32, tezToUsd, type Category } from "@/lib/data";
+import { useUsd } from "@/lib/catalog";
+import { CATEGORY_META, fmtNum, fmtUsd, hashStr, mulberry32, type Category } from "@/lib/data";
 
 /* ----------------------------------------------------------- Tez mark -- */
 export function TezMark({ className = "w-[0.8em] h-[0.8em]" }: { className?: string }) {
@@ -17,12 +18,13 @@ export function TezMark({ className = "w-[0.8em] h-[0.8em]" }: { className?: str
 }
 
 export function Tez({ v, className = "", usd = false, compact = true }: { v: number | null | undefined; className?: string; usd?: boolean; compact?: boolean }) {
+  const toUsd = useUsd();
   if (v == null) return <span className={`text-dim ${className}`}>—</span>;
   return (
     <span className={`num inline-flex items-baseline gap-1 ${className}`}>
       <TezMark className="w-[0.78em] h-[0.78em] self-center opacity-80" />
       {v > 0 && v < 1 ? v.toLocaleString("en-US", { maximumFractionDigits: 4 }) : compact ? fmtNum(v) : v.toLocaleString("en-US", { maximumFractionDigits: 2 })}
-      {usd && <span className="text-muted text-[0.85em] ml-1">{fmtUsd(tezToUsd(v))}</span>}
+      {usd && <span className="text-muted text-[0.85em] ml-1">{fmtUsd(toUsd(v))}</span>}
     </span>
   );
 }
@@ -69,6 +71,7 @@ export function CatBadge({ cat, className = "" }: { cat: Category; className?: s
 
 /* ------------------------------------------------------------- Charts -- */
 export function Sparkline({ data, className = "w-24 h-8", tone }: { data: number[]; className?: string; tone?: "up" | "down" }) {
+  if (data.length < 2) return <span className={`inline-block ${className}`} />;
   const min = Math.min(...data), max = Math.max(...data);
   const up = tone ? tone === "up" : data[data.length - 1] >= data[0];
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * 100},${30 - ((v - min) / (max - min || 1)) * 26 - 2}`).join(" ");
@@ -130,7 +133,7 @@ export function AreaChart({ data, height = 220, labels }: { data: number[]; heig
 }
 
 export function Bars({ data, height = 120 }: { data: number[]; height?: number }) {
-  const max = Math.max(...data);
+  const max = Math.max(...data, 1e-9);
   return (
     <div className="flex items-end gap-[3px] w-full" style={{ height }}>
       {data.map((v, i) => (
@@ -188,6 +191,29 @@ export function Modal({ open, onClose, children, title, wide = false }: { open: 
         </div>
         <div className="px-6 pb-6">{children}</div>
       </div>
+    </div>
+  );
+}
+
+/** One USD figure for an amount of tez, at the current rate. */
+export function Usd({ v, compact = true }: { v: number | null | undefined; compact?: boolean }) {
+  const toUsd = useUsd();
+  return v == null ? null : <>{fmtUsd(toUsd(v), compact)}</>;
+}
+
+/** Grey boxes in the shape of a grid of cards, while it loads. */
+export function CardSkeletons({ n = 8, className }: { n?: number; className: string }) {
+  return (
+    <div className={className} aria-busy="true" aria-label="Loading">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="panel overflow-hidden animate-pulse">
+          <div className="aspect-square bg-card-2" />
+          <div className="p-3.5 space-y-2">
+            <div className="h-3 w-1/2 rounded bg-card-2" />
+            <div className="h-4 w-3/4 rounded bg-card-2" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

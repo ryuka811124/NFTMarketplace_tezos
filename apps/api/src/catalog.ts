@@ -1,6 +1,5 @@
-// Read queries for the catalogue. Each returns the exact shapes the front end
-// already uses (Collection, Item, Activity, Drop from @terrastra/shared), so a
-// page can switch from mock data to the API one function at a time.
+// Read queries for the catalogue, in the shapes the front end
+// renders (Collection, Item, Activity, Drop from @terrastra/shared).
 
 import { sql, type SQL } from "drizzle-orm";
 import type { Activity, Collection, Drop, Item } from "@terrastra/shared";
@@ -38,6 +37,14 @@ interface CollectionRow {
   spark: number[] | null;
   floorMutez: string | null;
   topOfferMutez: string | null;
+  vol1hMutez: string | null;
+  sales1h: number | null;
+  vol7dMutez: string | null;
+  sales7d: number | null;
+  vol30dMutez: string | null;
+  sales30d: number | null;
+  floor7dMutez: string | null;
+  floor30dMutez: string | null;
 }
 
 const collectionSelect = sql`
@@ -47,8 +54,28 @@ const collectionSelect = sql`
          s.sales_1d AS "sales1d", s.owners, s.listed_pct AS "listedPct", s.spark,
          (SELECT min(l.price_mutez) FROM listings l WHERE l.contract = c.contract AND ${active("l")}) AS "floorMutez",
          (SELECT max(o.price_mutez) FROM offers o
-            WHERE o.contract = c.contract AND o.kind = 'collection' AND ${active("o")}) AS "topOfferMutez"
-  FROM collections c LEFT JOIN collection_stats s ON s.slug = c.slug`;
+            WHERE o.contract = c.contract AND o.kind = 'collection' AND ${active("o")}) AS "topOfferMutez",
+         h.vol AS "vol1hMutez", h.sales AS "sales1h",
+         d.vol7 AS "vol7dMutez", d.sales7 AS "sales7d", d.vol30 AS "vol30dMutez", d.sales30 AS "sales30d",
+         d.floor7 AS "floor7dMutez", d.floor30 AS "floor30dMutez"
+  FROM collections c
+  LEFT JOIN collection_stats s ON s.slug = c.slug
+  LEFT JOIN LATERAL (
+    SELECT sum(a.price_mutez * a.amount) AS vol, count(*)::int AS sales FROM activity a
+    WHERE a.contract = c.contract AND a.kind = 'sale' AND a.ts > now() - interval '1 hour'
+  ) h ON true
+  LEFT JOIN LATERAL (
+    SELECT sum(x.vol_mutez) FILTER (WHERE x.day > utc.today - 7) AS vol7,
+           sum(x.sales) FILTER (WHERE x.day > utc.today - 7)::int AS sales7,
+           sum(x.vol_mutez) AS vol30, sum(x.sales)::int AS sales30,
+           (array_agg(x.floor_mutez ORDER BY x.day) FILTER (WHERE x.day > utc.today - 8 AND x.floor_mutez IS NOT NULL))[1] AS floor7,
+           (array_agg(x.floor_mutez ORDER BY x.day) FILTER (WHERE x.floor_mutez IS NOT NULL))[1] AS floor30
+    FROM collection_stats_daily x, (SELECT (now() AT TIME ZONE 'utc')::date AS today) utc
+    WHERE x.slug = c.slug AND x.day > utc.today - 30
+  ) d ON true`;
+
+const pctMove = (from: string | null, to: string | null) =>
+  from == null || to == null || Number(from) === 0 ? 0 : +((Number(to) / Number(from) - 1) * 100).toFixed(1);
 
 function toCollection(r: CollectionRow): Collection {
   const d = r.display;
@@ -75,6 +102,13 @@ function toCollection(r: CollectionRow): Collection {
     listedPct: r.listedPct ?? 0,
     royalty: r.royaltyPct,
     spark: r.spark ?? [],
+    periods: {
+      // An hour is too short for a meaningful floor move.
+      "1h": { vol: tez(r.vol1hMutez) ?? 0, sales: r.sales1h ?? 0, change: 0 },
+      "1d": { vol: tez(r.vol1dMutez) ?? 0, sales: r.sales1d ?? 0, change: r.floorChangePct ?? 0 },
+      "7d": { vol: tez(r.vol7dMutez) ?? 0, sales: r.sales7d ?? 0, change: pctMove(r.floor7dMutez, r.floorMutez) },
+      "30d": { vol: tez(r.vol30dMutez) ?? 0, sales: r.sales30d ?? 0, change: pctMove(r.floor30dMutez, r.floorMutez) },
+    },
     ...(d.badge ? { badge: d.badge } : {}),
     ...(d.estate ? { estate: d.estate } : {}),
     ...(d.game ? { game: d.game } : {}),
@@ -117,6 +151,10 @@ interface ItemRow {
   lastSaleMutez: string | null;
   priceMutez: string | null;
   listingExpiresAt: string | Date | null;
+  marketplace: string | null;
+  listingId: string | null;
+  seller: string | null;
+  listingAmount: string | null;
   topOfferMutez: string | null;
   owner: string | null;
   supply: number;
@@ -128,6 +166,7 @@ const itemView = sql`
     SELECT c.slug, t.contract, t.token_id AS "tokenId", t.name, t.seed, t.media, t.traits, t.rank, t.units,
            t.likes, t.last_sale_mutez AS "lastSaleMutez", c.supply, c.category,
            best.price_mutez AS "priceMutez", best.expires_at AS "listingExpiresAt",
+           best.marketplace, best.id AS "listingId", best.seller, best.amount AS "listingAmount",
            (SELECT max(o.price_mutez) FROM offers o
               WHERE o.contract = t.contract AND o.token_id = t.token_id AND o.kind = 'item' AND ${active("o")})
              AS "topOfferMutez",
@@ -137,7 +176,7 @@ const itemView = sql`
     FROM tokens t
     JOIN collections c ON c.contract = t.contract
     LEFT JOIN LATERAL (
-      SELECT l.price_mutez, l.expires_at FROM listings l
+      SELECT l.price_mutez, l.expires_at, l.marketplace, l.id, l.seller, l.amount FROM listings l
       WHERE l.contract = t.contract AND l.token_id = t.token_id AND ${active("l")}
       ORDER BY l.price_mutez ASC LIMIT 1
     ) best ON true
@@ -162,12 +201,17 @@ function toItem(r: ItemRow, now = Date.now()): Item {
     likes: r.likes,
     endsInH: expires == null ? 0 : Math.max(0, Math.ceil((expires - now) / 3_600_000)),
     ...(r.units == null ? {} : { units: r.units }),
+    ...(r.marketplace == null
+      ? {}
+      : { listing: { marketplace: r.marketplace, id: Number(r.listingId), seller: r.seller!, amount: Number(r.listingAmount) } }),
   };
 }
 
 export type ItemSort = "low" | "high" | "rare" | "id" | "liked" | "rec";
 
 export interface ItemFilter {
+  /** Exact items, as "slug:id". */
+  keys?: string[];
   slugs?: string[];
   category?: Collection["category"];
   owner?: string;
@@ -193,6 +237,7 @@ const ORDER: Record<ItemSort, SQL> = {
 
 export async function listItems(db: Db, f: ItemFilter = {}): Promise<{ items: Item[]; total: number }> {
   const where: SQL[] = [];
+  if (f.keys) where.push(f.keys.length ? sql`slug || ':' || "tokenId" IN (${sql.join(f.keys.map((k) => sql`${k}`), sql`, `)})` : sql`false`);
   if (f.slugs?.length) where.push(sql`slug IN (${sql.join(f.slugs.map((s) => sql`${s}`), sql`, `)})`);
   if (f.category) where.push(sql`category = ${f.category}`);
   if (f.owner) {
@@ -219,27 +264,42 @@ export async function listItems(db: Db, f: ItemFilter = {}): Promise<{ items: It
   return { items: rows.map((r) => toItem(r, now)), total: rows[0]?.total ?? 0 };
 }
 
+/** A few listed items from every collection, for the home page. */
+export async function highlights(db: Db, per: number): Promise<Item[]> {
+  const rows = rowsOf<ItemRow>(
+    await db.execute(sql`${itemView}
+      SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY slug ORDER BY seed % 997, "tokenId") AS n
+                     FROM item_view WHERE "priceMutez" IS NOT NULL) x
+      WHERE n <= ${per} ORDER BY slug, n`),
+  );
+  return rows.map((r) => toItem(r));
+}
+
 export async function getItem(db: Db, slug: string, id: number) {
   const [row] = rowsOf<ItemRow>(
     await db.execute(sql`${itemView} SELECT * FROM item_view WHERE slug = ${slug} AND "tokenId" = ${id}`),
   );
   if (!row) return undefined;
-  const [listingRows, offerRows, history] = await Promise.all([
-    db.execute(sql`SELECT id, seller, price_mutez AS "priceMutez", amount, expires_at AS "expiresAt"
+  const [listingRows, offerRows, history, holderRows] = await Promise.all([
+    db.execute(sql`SELECT marketplace, id, seller, price_mutez AS "priceMutez", amount, expires_at AS "expiresAt"
       FROM listings WHERE contract = ${row.contract} AND token_id = ${id} AND ${active()} ORDER BY price_mutez`),
-    db.execute(sql`SELECT id, bidder, price_mutez AS "priceMutez", expires_at AS "expiresAt"
-      FROM offers WHERE contract = ${row.contract} AND token_id = ${id} AND kind = 'item' AND ${active()}
+    db.execute(sql`SELECT marketplace, id, bidder, kind, price_mutez AS "priceMutez", expires_at AS "expiresAt"
+      FROM offers WHERE contract = ${row.contract} AND ((kind = 'item' AND token_id = ${id}) OR kind = 'collection') AND ${active()}
       ORDER BY price_mutez DESC`),
     db.execute(sql`SELECT ts, price_mutez AS "priceMutez" FROM activity
       WHERE contract = ${row.contract} AND token_id = ${id} AND kind = 'sale' ORDER BY ts`),
+    db.execute(sql`SELECT owner, amount FROM holdings WHERE contract = ${row.contract} AND token_id = ${id} AND amount > 0
+      ORDER BY amount DESC, owner LIMIT 50`),
   ]);
-  type L = { id: string; seller: string; priceMutez: string; amount: string; expiresAt: string | null };
-  type O = { id: string; bidder: string; priceMutez: string; expiresAt: string | null };
+  type L = { marketplace: string; id: string; seller: string; priceMutez: string; amount: string; expiresAt: string | null };
+  type O = { marketplace: string; id: string; bidder: string; kind: "item" | "collection"; priceMutez: string; expiresAt: string | null };
   type H = { ts: string; priceMutez: string };
   return {
     item: toItem(row),
     contract: row.contract,
+    holders: rowsOf<{ owner: string; amount: string }>(holderRows).map((h) => ({ owner: h.owner, amount: Number(h.amount) })),
     listings: rowsOf<L>(listingRows).map((l) => ({
+      marketplace: l.marketplace,
       id: Number(l.id),
       seller: l.seller,
       price: tez(l.priceMutez)!,
@@ -247,7 +307,9 @@ export async function getItem(db: Db, slug: string, id: number) {
       expiresAt: l.expiresAt && new Date(l.expiresAt).toISOString(),
     })),
     offers: rowsOf<O>(offerRows).map((o) => ({
+      marketplace: o.marketplace,
       id: Number(o.id),
+      kind: o.kind,
       bidder: o.bidder,
       price: tez(o.priceMutez)!,
       expiresAt: o.expiresAt && new Date(o.expiresAt).toISOString(),
@@ -256,32 +318,61 @@ export async function getItem(db: Db, slug: string, id: number) {
   };
 }
 
+/** Every trait value in a collection: how many tokens have it, how many are listed, and the cheapest. */
+export async function collectionTraits(db: Db, slug: string) {
+  type R = { type: string; value: string; count: number; listed: number; floor: string | null };
+  const rows = rowsOf<R>(
+    await db.execute(sql`${itemView}
+      SELECT x->>'type' AS type, x->>'value' AS value, count(*)::int AS count,
+             count("priceMutez")::int AS listed, min("priceMutez") AS floor
+      FROM item_view, jsonb_array_elements(traits) x WHERE slug = ${slug}
+      GROUP BY 1, 2 ORDER BY 1, count DESC, 2`),
+  );
+  return rows.map((r) => ({ ...r, floor: tez(r.floor) }));
+}
+
+/** Daily figures, oldest first, for charts. */
+export async function collectionHistory(db: Db, slug: string, days: number) {
+  type R = { day: string; floor: string | null; vol: string; sales: number; owners: number; listedPct: number };
+  const rows = rowsOf<R>(
+    await db.execute(sql`SELECT to_char(day, 'YYYY-MM-DD') AS day, floor_mutez AS floor, vol_mutez AS vol, sales, owners, listed_pct AS "listedPct"
+      FROM collection_stats_daily WHERE slug = ${slug} AND day > (now() AT TIME ZONE 'utc')::date - ${days}::int ORDER BY day`),
+  );
+  return rows.map((r) => ({ ...r, floor: tez(r.floor), vol: tez(r.vol)! }));
+}
+
 /* --------------------------------------------------------------- Activity */
 
 export async function listActivity(
   db: Db,
-  f: { slug?: string; kind?: Activity["kind"]; address?: string; contract?: string; tokenId?: number; limit?: number; before?: number } = {},
+  f: { slug?: string; kinds?: Activity["kind"][]; address?: string; contract?: string; tokenId?: number; limit?: number; before?: number } = {},
 ): Promise<{ activity: Activity[]; nextBefore: number | null }> {
   const where: SQL[] = [];
   if (f.slug) where.push(sql`c.slug = ${f.slug}`);
-  if (f.kind) where.push(sql`a.kind = ${f.kind}`);
+  if (f.kinds?.length) where.push(sql`a.kind IN (${sql.join(f.kinds.map((k) => sql`${k}`), sql`, `)})`);
   if (f.address) where.push(sql`(a.from_addr = ${f.address} OR a.to_addr = ${f.address})`);
   if (f.contract) where.push(sql`a.contract = ${f.contract}`);
   if (f.tokenId != null) where.push(sql`a.token_id = ${f.tokenId}`);
   if (f.before) where.push(sql`a.id < ${f.before}`);
   const limit = Math.min(Math.max(f.limit ?? 30, 1), 100);
-  type R = { id: string; kind: Activity["kind"]; slug: string; tokenId: string; priceMutez: string | null; fromAddr: string; toAddr: string; ts: string };
+  type R = { id: string; kind: Activity["kind"]; slug: string; tokenId: string; priceMutez: string | null; fromAddr: string; toAddr: string; ts: string; amount: number; name: string | null; media: string | null; seed: string | null; hint: string | null };
   const rows = rowsOf<R>(
     await db.execute(sql`
       SELECT a.id, a.kind, c.slug, a.token_id AS "tokenId", a.price_mutez AS "priceMutez",
-             a.from_addr AS "fromAddr", a.to_addr AS "toAddr", a.ts
+             a.from_addr AS "fromAddr", a.to_addr AS "toAddr", a.ts, a.amount,
+             t.name, t.media, t.seed, t.traits->0->>'value' AS hint
       FROM activity a JOIN collections c ON c.contract = a.contract
+      LEFT JOIN tokens t ON t.contract = a.contract AND t.token_id = a.token_id
       ${where.length ? sql`WHERE ${sql.join(where, sql` AND `)}` : sql``}
       ORDER BY a.ts DESC, a.id DESC LIMIT ${limit}`),
   );
   const now = Date.now();
   return {
     activity: rows.map((r) => ({
+      id: Number(r.id),
+      ts: new Date(r.ts).toISOString(),
+      amount: r.amount,
+      item: { name: r.name ?? `#${r.tokenId}`, photo: r.media ?? "", seed: Number(r.seed ?? 0), ...(r.hint ? { hint: r.hint } : {}) },
       kind: r.kind,
       slug: r.slug,
       itemId: Number(r.tokenId),
@@ -326,18 +417,36 @@ export async function listDrops(db: Db): Promise<Drop[]> {
 
 /* ----------------------------------------------------------------- Search */
 
+/**
+ * Typo-tolerant search (pg_trgm): a match is a substring hit, or a word close
+ * enough to the query. Exact hits come first.
+ */
 export async function search(db: Db, q: string) {
   const like = likePattern(q);
-  const [cols, { items }, creators] = await Promise.all([
-    db.execute(sql`SELECT slug FROM collections WHERE name ILIKE ${like} OR creator ILIKE ${like} ORDER BY verified DESC, name LIMIT 5`),
-    listItems(db, { q, sort: "rec", limit: 8 }),
-    db.execute(sql`SELECT DISTINCT creator AS name, creator_addr AS address FROM collections
-      WHERE creator ILIKE ${like} OR creator_addr = ${q} ORDER BY creator LIMIT 5`),
+  const score = (expr: SQL) => sql`(CASE WHEN ${expr} ILIKE ${like} THEN 1 ELSE 0 END + word_similarity(${q}, ${expr}))`;
+  const CLOSE = 0.42;
+  const colText = sql`(c.name || ' ' || c.creator || ' ' || coalesce(c.display->'estate'->>'location', ''))`;
+  const tokText = sql`(t.name || ' ' || coalesce((SELECT string_agg(x->>'value', ' ') FROM jsonb_array_elements(t.traits) x), ''))`;
+  const [cols, toks, creators] = await Promise.all([
+    db.execute(sql`SELECT slug FROM (SELECT c.slug, c.verified, ${score(colText)} AS score FROM collections c) x
+      WHERE score >= ${CLOSE} ORDER BY score DESC, verified DESC, slug LIMIT 5`),
+    db.execute(sql`SELECT slug || ':' || token_id AS key FROM (
+        SELECT c.slug, t.token_id, t.seed, ${score(tokText)} + (CASE WHEN t.token_id::text = ${q.replace(/^#/, "")} THEN 2 ELSE 0 END) AS score
+        FROM tokens t JOIN collections c ON c.contract = t.contract) x
+      WHERE score >= ${CLOSE + 0.15} ORDER BY score DESC, seed % 997 LIMIT 8`),
+    db.execute(sql`SELECT name, address FROM (
+        SELECT DISTINCT creator AS name, creator_addr AS address, ${score(sql`creator`)} AS score FROM collections) x
+      WHERE score >= ${CLOSE} OR address = ${q} ORDER BY score DESC, name LIMIT 5`),
   ]);
-  const slugs = rowsOf<{ slug: string }>(cols).map((r) => r.slug);
+  const order = rowsOf<{ slug: string }>(cols).map((r) => r.slug);
+  const keys = rowsOf<{ key: string }>(toks).map((r) => r.key);
+  const [collections, { items }] = await Promise.all([
+    order.length ? listCollections(db, { slugs: order }) : [],
+    listItems(db, { keys, limit: 8 }),
+  ]);
   return {
-    collections: slugs.length ? await listCollections(db, { slugs }) : [],
-    items,
+    collections: collections.sort((a, b) => order.indexOf(a.slug) - order.indexOf(b.slug)),
+    items: items.sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key)),
     creators: rowsOf<{ name: string; address: string }>(creators),
   };
 }

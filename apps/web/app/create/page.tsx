@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Building2, Check, CheckCircle2, Dices, Gamepad2, ImagePlus, Loader2, Palette, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import Artwork from "@/components/Artwork";
 import { Tez } from "@/components/ui";
-import { fakeOpHash, fakeAddr, hashStr, type ArtStyle } from "@/lib/data";
+import type { ArtStyle } from "@/lib/data";
 import { useStore } from "@/lib/store";
 
 type Kind = "art" | "game" | "estate";
@@ -48,7 +48,6 @@ function Create() {
   const [game, setGame] = useState("Backgammon");
   const [estate, setEstate] = useState({ address: "", valuation: "", units: "", yieldPct: "", spv: "" });
   const [phase, setPhase] = useState<"idle" | "busy" | "done">("idle");
-  const [op, setOp] = useState("");
 
   useEffect(() => {
     const t = params.get("type");
@@ -66,15 +65,12 @@ function Create() {
 
   const mint = () => {
     setPhase("busy");
-    setOp(fakeOpHash(hashStr(name + Date.now())));
     setTimeout(() => {
       setPhase("done");
       store.addMinted({ name, seed, kind });
-      store.toast({ title: kind === "estate" ? "Submitted for issuer review" : "Minted on Tezos", body: name, tone: "ok" });
-    }, 2200);
+      store.toast({ title: "Draft saved in this browser", body: name, tone: "ok" });
+    }, 400);
   };
-
-  const contract = useMemo(() => fakeAddr(hashStr(name || "x") + 1, "KT1"), [name]);
 
   return (
     <div className="mx-auto max-w-[1180px] px-4 sm:px-6 pt-10">
@@ -240,12 +236,8 @@ function Create() {
               {phase === "done" ? (
                 <div className="text-center py-6">
                   <CheckCircle2 className="w-12 h-12 text-mint mx-auto" />
-                  <div className="display text-3xl font-bold mt-4">{kind === "estate" ? "Submitted for review" : "Minted"}</div>
-                  <p className="text-muted mt-2">{kind === "estate" ? "TERRACITY's issuer team reviews the SPV documents before the units go on sale." : `${name} is live on Tezos.`}</p>
-                  <div className="mt-5 rounded-xl bg-card-2 p-3 text-left">
-                    <div className="label">Operation hash</div>
-                    <div className="num text-[12px] break-all mt-1">{op}</div>
-                  </div>
+                  <div className="display text-3xl font-bold mt-4">Draft saved</div>
+                  <p className="text-muted mt-2">{name} is a draft in this browser. It has not been sent to Tezos.</p>
                   <div className="mt-6 flex justify-center gap-2">
                     <Link href="/profile" className="btn btn-primary">View in profile</Link>
                     <button
@@ -263,12 +255,11 @@ function Create() {
                 </div>
               ) : (
                 <>
-                  <div className="display text-2xl font-semibold">Review and mint</div>
+                  <div className="display text-2xl font-semibold">Review</div>
                   <div className="mt-5 space-y-2.5 text-sm">
                     {[
                       ["Type", KINDS.find((k) => k.id === kind)!.title],
                       ["Name", name],
-                      ["Contract", `${contract.slice(0, 10)}… (new FA2)`],
                       kind === "estate" ? ["Units", Number(estate.units || 0).toLocaleString()] : ["Editions", String(editions)],
                       ["Creator earnings", `${royalty}%`],
                       ["Metadata", "TZIP-21 · pinned to IPFS"],
@@ -291,12 +282,12 @@ function Create() {
                   <button className="btn btn-primary w-full h-12 mt-6 text-[15px]" disabled={phase === "busy"} onClick={() => store.requireWallet(mint)}>
                     {phase === "busy" ? (
                       <>
-                        <Loader2 className="w-4 h-4 spin" /> Waiting for confirmation…
+                        <Loader2 className="w-4 h-4 spin" /> Saving…
                       </>
                     ) : kind === "estate" ? (
-                      "Submit for issuer review"
+                      "Save draft"
                     ) : (
-                      "Mint on Tezos"
+                      "Save draft"
                     )}
                   </button>
                 </>

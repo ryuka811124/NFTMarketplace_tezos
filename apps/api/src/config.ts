@@ -22,6 +22,10 @@ const Env = z.object({
   COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   /** The Terrastra marketplace contract the indexer follows. */
   INDEXER_MARKETPLACE: z.string().optional().transform((v) => v || undefined),
+  /** Marketplace fee in basis points. Must match the contract's fee_bps. */
+  MARKET_FEE_BPS: z.coerce.number().int().min(0).max(1000).default(150),
+  /** Record XTZ/USD from Coinbase every minute. */
+  RATES_ENABLED: z.string().default("true").transform((v) => v === "true"),
   INDEXER_START_LEVEL: z.coerce.number().int().positive().optional(),
   INDEXER_POLL_MS: z.coerce.number().int().min(1000).default(10_000),
 });

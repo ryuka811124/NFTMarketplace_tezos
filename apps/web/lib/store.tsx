@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { getCollection, getItem, type Item } from "./data";
-import { api, apiEnabled } from "./api";
+import type { Item } from "./data";
+import { api } from "./api";
 import { disconnectWallet, getBalance, restoreWallet, signMessage, type ConnectedAccount } from "./wallets";
 
 export type WalletProvider = string; // wallet display name, e.g. "Temple"
@@ -65,7 +65,8 @@ interface Ctx extends Persisted {
   clearCart(): void;
   startCheckout(keys: string[]): void;
   closeCheckout(): void;
-  completePurchase(keys: string[], total: number): void;
+  /** Records a simulated purchase of demo listings in this browser. */
+  completePurchase(keys: string[]): void;
   list(key: string, price: number): void;
   unlist(key: string): void;
   toggleWatch(slug: string): void;
@@ -108,10 +109,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!account || account.address !== remembered.address) return;
       let signedIn = false;
       let me: Awaited<ReturnType<typeof api.me>> | null = null;
-      if (apiEnabled()) {
-        me = await api.me().catch(() => null);
-        signedIn = me?.profile.address === account.address;
-      }
+      me = await api.me().catch(() => null);
+      signedIn = me?.profile.address === account.address;
       const balance = await getBalance(account.address).catch(() => remembered.balance);
       setS((x) => ({
         ...x,
@@ -154,7 +153,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   /** Sign in to the API and merge the account's watchlist and likes with this browser's. */
   const signIn = useCallback(async () => {
     const w = latest.current.wallet;
-    if (!w || !apiEnabled()) return false;
+    if (!w) return false;
     try {
       const challenge = await api.nonce(w.address);
       const signature = await signMessage(challenge.message);
@@ -190,7 +189,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       getBalance(account.address)
         .then((balance) => setS((x) => (x.wallet?.address === account.address ? { ...x, wallet: { ...x.wallet, balance } } : x)))
         .catch(() => toast({ title: "Balance unavailable", body: "The Tezos node did not answer. Try again shortly.", tone: "warn" }));
-      if (apiEnabled()) await signIn();
+      await signIn();
       const fn = pending.current;
       pending.current = null;
       if (fn) setTimeout(fn, 50);
@@ -232,7 +231,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setCheckout(keys);
       },
       closeCheckout: () => setCheckout(null),
-      completePurchase: (keys, total) =>
+      completePurchase: (keys) =>
         setS((x) => {
           const listings = { ...x.listings };
           keys.forEach((k) => delete listings[k]);
@@ -241,7 +240,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             owned: [...new Set([...x.owned, ...keys])],
             cart: x.cart.filter((k) => !keys.includes(k)),
             listings,
-            wallet: x.wallet ? { ...x.wallet, balance: +(x.wallet.balance - total).toFixed(2) } : x.wallet,
           };
         }),
       list: (key, price) => setS((x) => ({ ...x, listings: { ...x.listings, [key]: price } })),
@@ -294,13 +292,7 @@ export function useStore() {
   return c;
 }
 
-export function resolveKey(key: string) {
-  const [slug, id] = key.split(":");
-  const c = getCollection(slug);
-  const it = getItem(slug, Number(id));
-  return c && it ? { c, it } : null;
-}
-
-export function isMine(store: Ctx, item: Item) {
-  return store.owned.includes(item.key);
+/** The connected wallet holds this item (or bought it in demo mode). */
+export function isMine(store: Pick<Ctx, "owned" | "wallet">, item: Item) {
+  return store.owned.includes(item.key) || (!!store.wallet && item.owner === store.wallet.address);
 }

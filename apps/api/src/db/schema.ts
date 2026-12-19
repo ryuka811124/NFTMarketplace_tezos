@@ -7,6 +7,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  date,
   doublePrecision,
   index,
   integer,
@@ -64,6 +65,21 @@ export const collectionStats = pgTable("collection_stats", {
   spark: jsonb("spark").$type<number[]>().notNull().default(sql`'[]'::jsonb`),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** One row per collection and UTC day. Charts and 7d/30d figures read this. */
+export const collectionStatsDaily = pgTable(
+  "collection_stats_daily",
+  {
+    slug: text("slug").notNull().references(() => collections.slug, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    floorMutez: mutez("floor_mutez"),
+    volMutez: mutez("vol_mutez").notNull().default(0),
+    sales: integer("sales").notNull().default(0),
+    owners: integer("owners").notNull().default(0),
+    listedPct: doublePrecision("listed_pct").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.slug, t.day] })],
+);
 
 export interface TokenTrait {
   type: string;
@@ -182,6 +198,12 @@ export const drops = pgTable("drops", {
   media: text("media").notNull(),
   blurb: text("blurb").notNull().default(""),
   display: jsonb("display").$type<{ style: ArtStyle; palette: string[] }>().notNull(),
+});
+
+/** XTZ/USD by the minute, from the price service (src/rates.ts). */
+export const xtzUsdRates = pgTable("xtz_usd_rates", {
+  ts: timestamp("ts", { withTimezone: true }).primaryKey(),
+  usd: doublePrecision("usd").notNull(),
 });
 
 /* --------------------------------------------------- Accounts and sign-in */

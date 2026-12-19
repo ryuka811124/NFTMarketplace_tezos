@@ -1,6 +1,7 @@
 import { buildApp } from "./app";
 import { loadConfig } from "./config";
 import { openDatabase } from "./db/client";
+import { startRates } from "./rates";
 import { isEmpty, seedDemo } from "./db/seed";
 
 const config = loadConfig();
@@ -9,7 +10,9 @@ await database.migrate();
 if (config.SEED_DEMO && (await isEmpty(database.db))) await seedDemo(database.db);
 
 const app = await buildApp({ config, database });
+const stopRates = config.RATES_ENABLED ? startRates(database.db, app.log) : () => {};
 const shutdown = async () => {
+  stopRates();
   await app.close();
   await database.close();
   process.exit(0);

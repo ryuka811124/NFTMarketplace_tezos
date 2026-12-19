@@ -9,13 +9,15 @@ PostgreSQL (PGlite) unless `DATABASE_URL` is set.
 
 ```bash
 npm ci --ignore-scripts   # dependencies need no install scripts
-npm run dev:api           # API on http://localhost:4000, with the demo catalogue
-npm run dev               # web app on http://localhost:3000
+npm run dev:api           # terminal 1: API on http://localhost:4000, with the demo catalogue
+npm run dev               # terminal 2: web app on http://localhost:3000
 ```
 
-The web app runs without the API too, on its built-in demo data. To connect them, copy
-`apps/web/.env.example` to `apps/web/.env.local`; to change API settings, copy `apps/api/.env.example`
-to `apps/api/.env`. Both files explain each setting.
+The web app reads everything from the API, so keep both running. To change settings, copy
+`apps/web/.env.example` to `apps/web/.env.local` and `apps/api/.env.example` to `apps/api/.env`. Both
+files explain each setting. Demo items are marked as such: buying one is simulated in the browser and
+never reaches Tezos. `npm run db:reset -w @terrastra/api` deletes the local embedded database, and the
+next start fills a new one.
 
 | Command | What it does |
 |---|---|
@@ -31,7 +33,7 @@ to `apps/api/.env`. Both files explain each setting.
 |---|---|
 | `apps/web` | The Next.js front end, with wallet connection through Beacon and sign-in to the API. |
 | `apps/api` | The Fastify API on PostgreSQL (Drizzle ORM): catalogue, search, activity, wallet sign-in, profiles, watchlists and likes, plus the TzKT indexer. |
-| `packages/shared` | Types, the demo catalogue and the sign-in message encoding, shared by the web app and the API. |
+| `packages/shared` | Types, formatting helpers and the sign-in message encoding, shared by the web app and the API. |
 | `contracts` | The SmartPy marketplace contract, its scenarios and the build for origination. |
 
 ---
@@ -48,7 +50,7 @@ Terrastra is a marketplace on Tezos for three kinds of on-chain assets:
 
 The front end is nearly complete. It covers browsing and search, collections and item pages, the cart and checkout, offers, drops, minting and property tokenization forms, the profile and portfolio pages, and live token prices with charts.
 
-Wallets now connect through Beacon, and signing in with the wallet ties profiles, watchlists and likes to the address. The API, the chain indexer and the marketplace contract are built and tested, but the contract is not yet deployed, and the catalogue pages still read the built-in demo data rather than the API. Purchases are not yet sent to the Tezos network. Token prices are live.
+Wallets now connect through Beacon, and signing in with the wallet ties profiles, watchlists and likes to the address. The API, the chain indexer and the marketplace contract are built and tested, and every page reads its data from the API, but the contract is not yet deployed and purchases are not yet sent to the Tezos network. Token prices are live.
 
 ## Terrastra and the Terraloom ecosystem
 

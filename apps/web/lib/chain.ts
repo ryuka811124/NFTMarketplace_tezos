@@ -7,5 +7,5 @@ export const NETWORK: TezosNetwork = process.env.NEXT_PUBLIC_TEZOS_NETWORK === "
 export const RPC_URL =
   process.env.NEXT_PUBLIC_TEZOS_RPC || (NETWORK === "mainnet" ? "https://rpc.tzkt.io/mainnet" : "https://rpc.shadownet.teztnets.com");
 
-/** The Terrastra API. Empty: the site runs on its built-in demo data. */
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+/** The Terrastra API the browser calls. */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");

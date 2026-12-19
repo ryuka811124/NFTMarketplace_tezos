@@ -4,9 +4,26 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Info, Loader2, ShieldCheck, ShoppingBag, Trash2, X } from "lucide-react";
 import Artwork from "./Artwork";
-import { Modal, Tez } from "./ui";
-import { fakeOpHash, fmtUsd, hashStr, tezToUsd } from "@/lib/data";
-import { resolveKey, useStore } from "@/lib/store";
+import { Modal, Tez, Usd } from "./ui";
+import { useCatalog, useItems } from "@/lib/catalog";
+import type { Collection, Item } from "@/lib/data";
+import { useStore } from "@/lib/store";
+
+interface Line {
+  c: Collection;
+  it: Item;
+}
+
+/** Cart or checkout lines, with current prices. */
+function useLines(keys: string[]): { lines: Line[]; loading: boolean } {
+  const s = useStore();
+  const { bySlug } = useCatalog();
+  const { items, loading } = useItems(keys);
+  return { loading, lines: items.flatMap((raw) => {
+    const c = bySlug.get(raw.slug);
+    return c ? [{ c, it: s.view(raw) }] : [];
+  }) };
+}
 
 /* ----------------------------------------------------------------- KYC -- */
 const KYC_STEPS = ["Identity check", "Accreditation and jurisdiction", "Add address to the FA2 transfer allowlist"];
@@ -65,8 +82,8 @@ export function KycModal() {
 /* ---------------------------------------------------------------- Cart -- */
 export function CartDrawer() {
   const s = useStore();
-  const lines = s.cart.map(resolveKey).filter(Boolean) as NonNullable<ReturnType<typeof resolveKey>>[];
-  const total = lines.reduce((a, l) => a + (s.view(l.it).price ?? 0), 0);
+  const { lines } = useLines(s.cart);
+  const total = lines.reduce((a, l) => a + (l.it.price ?? 0), 0);
   if (!s.cartOpen) return null;
   return (
     <div className="fixed inset-0 z-[60]">
@@ -107,7 +124,7 @@ export function CartDrawer() {
                   <div className="text-[12px] text-dim truncate">{c.name}</div>
                 </div>
                 <div className="text-right">
-                  <Tez v={s.view(it).price} className="text-sm font-semibold" />
+                  <Tez v={it.price} className="text-sm font-semibold" />
                   <button onClick={() => s.removeFromCart(it.key)} className="block ml-auto mt-1 text-dim hover:text-rose" aria-label="Remove">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -122,7 +139,7 @@ export function CartDrawer() {
               <span className="text-muted text-sm">Total</span>
               <span className="text-right">
                 <Tez v={total} compact={false} className="text-xl font-semibold" />
-                <span className="block text-[12px] text-dim num">{fmtUsd(tezToUsd(total), false)}</span>
+                <span className="block text-[12px] text-dim num"><Usd v={total} compact={false} /></span>
               </span>
             </div>
             <button className="btn btn-primary w-full h-12 text-[15px]" onClick={() => s.requireWallet(() => s.startCheckout(s.cart))}>
@@ -136,49 +153,37 @@ export function CartDrawer() {
 }
 
 /* ------------------------------------------------------------ Checkout -- */
-type Phase = "review" | "sign" | "chain" | "done";
+type Phase = "review" | "busy" | "done";
 
 export function CheckoutModal() {
   const s = useStore();
   const [phase, setPhase] = useState<Phase>("review");
-  const [op, setOp] = useState("");
-  const [bought, setBought] = useState<NonNullable<ReturnType<typeof resolveKey>>[]>([]);
-  const keys = s.checkout ?? [];
-  const lines = keys.map(resolveKey).filter(Boolean).filter((l) => s.view(l!.it).price != null) as NonNullable<ReturnType<typeof resolveKey>>[];
-  const subtotal = lines.reduce((a, l) => a + (s.view(l.it).price ?? 0), 0);
-  const gas = +(0.0031 + lines.length * 0.0012).toFixed(4);
+  const [bought, setBought] = useState<Line[]>([]);
+  const all = useLines(s.checkout ?? []);
+  const lines = all.lines.filter((l) => l.it.price != null);
+  const subtotal = lines.reduce((a, l) => a + l.it.price!, 0);
   const needsKyc = lines.some((l) => l.c.category === "estate") && !s.verified;
-  const royalties = lines.reduce((a, l) => a + (s.view(l.it).price ?? 0) * (l.c.royalty / 100), 0);
+  const royalties = lines.reduce((a, l) => a + l.it.price! * (l.c.royalty / 100), 0);
 
   useEffect(() => {
-    if (s.checkout) {
-      setPhase("review");
-      setOp(fakeOpHash(hashStr(keys.join("|") + Date.now())));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (s.checkout) setPhase("review");
   }, [s.checkout]);
 
   useEffect(() => {
-    if (phase === "sign") {
-      const t = setTimeout(() => setPhase("chain"), 1300);
-      return () => clearTimeout(t);
-    }
-    if (phase === "chain") {
-      const t = setTimeout(() => {
-        setBought(lines);
-        s.completePurchase(lines.map((l) => l.it.key), subtotal + gas);
-        setPhase("done");
-        s.toast({ title: lines.length > 1 ? `${lines.length} items purchased` : "Purchase complete", body: "Settled on Tezos in about 15s.", tone: "ok" });
-      }, 1700);
-      return () => clearTimeout(t);
-    }
+    if (phase !== "busy") return;
+    const t = setTimeout(() => {
+      setBought(lines);
+      s.completePurchase(lines.map((l) => l.it.key));
+      setPhase("done");
+    }, 900);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  const close = () => phase !== "sign" && phase !== "chain" && s.closeCheckout();
+  const close = () => phase !== "busy" && s.closeCheckout();
 
   return (
-    <Modal open={!!s.checkout} onClose={close} title={phase === "done" ? (bought.length > 1 ? "You own them" : "You own it") : lines.length > 1 ? `Buy ${lines.length} items` : "Complete purchase"}>
+    <Modal open={!!s.checkout} onClose={close} title={phase === "done" ? "Demo purchase saved" : lines.length > 1 ? `Buy ${lines.length} items` : "Complete purchase"}>
       {phase === "done" ? (
         <div className="text-center">
           <div className="flex justify-center -space-x-6 my-2">
@@ -189,11 +194,9 @@ export function CheckoutModal() {
             ))}
           </div>
           <CheckCircle2 className="w-9 h-9 text-mint mx-auto mt-4" />
-          <p className="text-sm text-muted mt-2">The transaction is final. Your items are in your profile.</p>
-          <div className="mt-4 rounded-xl bg-card-2 p-3 text-left">
-            <div className="label">Operation hash</div>
-            <div className="num text-[12px] break-all mt-1">{op}</div>
-          </div>
+          <p className="text-sm text-muted mt-2">
+            {bought.length > 1 ? "These items are" : "This item is"} sample data, so nothing was sent to Tezos and no tez moved. Your profile shows the result in this browser.
+          </p>
           <div className="grid grid-cols-2 gap-2 mt-5">
             <button className="btn btn-ghost" onClick={s.closeCheckout}>
               Keep browsing
@@ -215,7 +218,7 @@ export function CheckoutModal() {
                   <div className="text-sm font-medium truncate">{it.name}</div>
                   <div className="text-[12px] text-dim truncate">{c.name}</div>
                 </div>
-                <Tez v={s.view(it).price} className="text-sm font-semibold" />
+                <Tez v={it.price} className="text-sm font-semibold" />
               </div>
             ))}
           </div>
@@ -223,17 +226,14 @@ export function CheckoutModal() {
             <Row k="Subtotal">
               <Tez v={subtotal} compact={false} />
             </Row>
-            <Row k="Network fee (est.)">
-              <Tez v={gas} compact={false} />
-            </Row>
             <Row k="Creator royalties (included)" dim>
               <Tez v={+royalties.toFixed(2)} compact={false} />
             </Row>
             <div className="h-px bg-line my-1" />
             <Row k={<span className="font-semibold">You pay</span>}>
               <span className="text-right">
-                <Tez v={+(subtotal + gas).toFixed(4)} compact={false} className="font-semibold text-base" />
-                <span className="block text-[11px] text-dim num">{fmtUsd(tezToUsd(subtotal + gas), false)}</span>
+                <Tez v={+subtotal.toFixed(6)} compact={false} className="font-semibold text-base" />
+                <span className="block text-[11px] text-dim num"><Usd v={subtotal} compact={false} /></span>
               </span>
             </Row>
           </div>
@@ -248,19 +248,14 @@ export function CheckoutModal() {
               </button>
             </div>
           ) : (
-            <button className="btn btn-primary w-full h-12 mt-4 text-[15px]" disabled={phase !== "review" || lines.length === 0} onClick={() => setPhase("sign")}>
-              {phase === "sign" ? (
-                <>
-                  <Loader2 className="w-4 h-4 spin" /> Confirm in {s.wallet?.provider ?? "wallet"}…
-                </>
-              ) : phase === "chain" ? (
-                <>
-                  <Loader2 className="w-4 h-4 spin" /> Waiting for confirmation…
-                </>
-              ) : (
-                "Confirm purchase"
+            <>
+              {lines.length > 0 && (
+                <p className="mt-4 rounded-xl bg-card-2 p-3 text-[13px] text-muted">Demo listing: the purchase is simulated in this browser and your wallet is not asked to sign.</p>
               )}
-            </button>
+              <button className="btn btn-primary w-full h-12 mt-4 text-[15px]" disabled={phase !== "review" || lines.length === 0} onClick={() => setPhase("busy")}>
+                {phase === "busy" || all.loading ? <Loader2 className="w-4 h-4 spin" /> : lines.length === 0 ? "No longer for sale" : "Confirm demo purchase"}
+              </button>
+            </>
           )}
         </>
       )}

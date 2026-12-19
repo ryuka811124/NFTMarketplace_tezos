@@ -1,7 +1,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
-import { COLLECTIONS, fakeAddr } from "@terrastra/shared";
+import { COLLECTIONS, fakeAddr } from "../src/demo/catalogue";
 import { activity, collections, collectionStats, holdings, indexerState, listings, offers, tokens } from "../src/db/schema";
 import { indexOnce, refreshStats } from "../src/indexer/indexer";
 import type { Tzkt, TzktEvent, TzktToken, TzktTransfer } from "../src/indexer/tzkt";

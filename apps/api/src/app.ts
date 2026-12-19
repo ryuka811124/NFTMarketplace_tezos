@@ -6,6 +6,7 @@ import { ZodError } from "zod";
 import type { Config } from "./config";
 import type { Database } from "./db/client";
 import { accountRoutes } from "./routes/account";
+import { currentRate } from "./rates";
 import { catalogRoutes } from "./routes/catalog";
 
 export interface AppDeps {
@@ -34,6 +35,13 @@ export async function buildApp({ config, database }: AppDeps): Promise<FastifyIn
   });
 
   app.get("/health", async () => ({ ok: true, db: database.engine }));
+  /** What the front end needs to know about this deployment. */
+  app.get("/v1/config", async () => ({
+    network: config.TEZOS_NETWORK,
+    feeBps: config.MARKET_FEE_BPS,
+    contracts: { marketplace: config.INDEXER_MARKETPLACE ?? null },
+    xtzUsd: await currentRate(database.db),
+  }));
   catalogRoutes(app, database.db);
   accountRoutes(app, database.db, config);
   return app;
