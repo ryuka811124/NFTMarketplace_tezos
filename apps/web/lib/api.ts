@@ -204,6 +204,104 @@ export interface Profile {
   verified: boolean;
 }
 
+/* ------------------------------------------------------------ Properties */
+
+export interface PropertyFigures {
+  appraisals: { day: string; usd: number; source: string }[];
+  /** What buyers paid for a unit, times all units. */
+  implied: { day: string; usd: number }[];
+  valuation: { usd: number; day: string; source: string } | null;
+  occupancy: { day: string; pct: number }[];
+  nextPayout: string | null;
+  area: { rentUsd: number | null; vacancyPct: number | null; day: string; source: string } | null;
+  rent: { id: number; period: string; at: string; totalTez: number; totalUsd: number | null; perUnitUsd: number | null; holders: number; collectedPct: number; demo: boolean }[];
+  yieldPct: number | null;
+  paidTimes: number;
+}
+
+export interface PropertyUpdate {
+  id: number;
+  day: string;
+  valuationUsd?: number | null;
+  occupancyPct?: number | null;
+  nextPayout?: string | null;
+  areaRentUsd?: number | null;
+  areaVacancyPct?: number | null;
+  source: string;
+}
+
+export interface DataFile {
+  id: number;
+  title: string;
+  kind: string;
+  access: "public" | "verified" | "holders";
+  mime: string;
+  bytes: number;
+  sha256: string;
+  at: string;
+  /** Whether you may open it. */
+  open: boolean;
+}
+
+export interface RentShare {
+  rentContract: string;
+  id: number;
+  period: string;
+  slug: string;
+  name: string;
+  amount: number;
+  deadline: string;
+  claimedAt: string | null;
+}
+
+export interface Investor {
+  verified: boolean;
+  tier: number;
+  expiresAt: string | null;
+}
+
+export interface MyKyc {
+  provider: "persona" | "manual" | "demo";
+  check: { status: "pending" | "approved" | "rejected"; registered: boolean; at: string } | null;
+  investor: Investor;
+}
+
+export interface InvestorCheck {
+  id: number;
+  address: string;
+  provider: string;
+  status: "pending" | "approved" | "rejected";
+  tier: number;
+  expiresAt: string | null;
+  opHash: string | null;
+  createdAt: string;
+  investor: Investor;
+}
+
+export interface Payout {
+  id: number;
+  rentContract: string;
+  slug: string;
+  name: string;
+  tokenId: number;
+  period: string;
+  level: number;
+  total: number;
+  allocated: number;
+  status: "open" | "final" | "cancelled" | "closed";
+  at: string;
+}
+
+export interface PropertyApplication {
+  name: string;
+  description: string;
+  address: string;
+  spv: string;
+  valuationUsd: number;
+  units: number;
+  yieldPct: number;
+}
+
 /* ------------------------------------------------------------ Moderation */
 
 export type Target = { address: string } | { slug: string; tokenId?: number };
@@ -225,7 +323,7 @@ export interface Reputation {
 
 export interface MyCase {
   id: number;
-  kind: "report" | "verify";
+  kind: "report" | "verify" | "issuer";
   target: { slug?: string; tokenId?: number; address?: string };
   reason: string;
   status: "open" | "upheld" | "rejected";
@@ -237,6 +335,7 @@ export interface AdminCase extends Omit<MyCase, "at"> {
   openedBy: string;
   details: string;
   links: string[];
+  data: Record<string, string | number> | null;
   createdAt: string;
   closedBy: string | null;
   /** Other open cases about the same thing. */
@@ -284,6 +383,16 @@ export const api = {
   adminClose: (id: number, b: { decision: "upheld" | "rejected"; actions: ModAction[]; note: string }) => call<{ closed: number }>("POST", `/v1/admin/cases/${id}`, b),
   adminAct: (action: ModAction, target: Target, note: string) => call("POST", "/v1/admin/actions", { action, target, note }),
   adminFlag: (id: number, excluded: boolean) => call("POST", `/v1/admin/flags/${id}`, { excluded }),
+  kycStart: () => call<{ url: string | null }>("POST", "/v1/me/kyc"),
+  apply: (a: PropertyApplication) => call<{ id: number }>("POST", "/v1/me/applications", a),
+  updateAdd: (slug: string, u: Omit<PropertyUpdate, "id">) => call("POST", `/v1/collections/${encodeURIComponent(slug)}/updates`, u),
+  updateRemove: (slug: string, id: number) => call("DELETE", `/v1/collections/${encodeURIComponent(slug)}/updates/${id}`),
+  documentAdd: (slug: string, d: { title: string; kind: string; access: string }, file: Blob) => call<{ id: number; sha256: string }>("POST", `/v1/collections/${encodeURIComponent(slug)}/documents?${new URLSearchParams(d)}`, file),
+  documentRemove: (slug: string, id: number) => call("DELETE", `/v1/collections/${encodeURIComponent(slug)}/documents/${id}`),
+  /** The address of a file, good for two minutes. */
+  documentLink: async (id: number) => API_URL + (await call<{ path: string }>("POST", `/v1/documents/${id}/link`)).path,
+  adminInvestor: (id: number, b: { approved: boolean; tier: number; note: string }) => call("POST", `/v1/admin/investors/${id}`, b),
+  adminCollection: (c: object) => call<{ slug: string }>("POST", "/v1/admin/collections", c),
   markRead: (ids?: number[]) => call<{ unread: number }>("POST", "/v1/me/notifications/read", ids ? { ids } : {}),
   mute: (muted: string[]) => call<{ muted: string[] }>("PUT", "/v1/me/channels", { muted }),
   emailSet: (email: string) => call<{ pending: string }>("PUT", "/v1/me/email", { email }),

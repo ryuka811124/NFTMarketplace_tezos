@@ -173,6 +173,15 @@ describe("catalogue API", () => {
     assert.equal((await first("zzzzqqqq")).collections.length, 0);
   });
 
+  test("one address is limited, and the web server is not", async () => {
+    const limited = await testApp({ env: { RATE_LIMIT: "3", WEB_SERVER_KEY: "a-key-for-the-web-server" } });
+    const ask = async (headers = {}) => (await limited.app.inject({ url: "/health", headers })).statusCode;
+    assert.deepEqual([await ask(), await ask(), await ask(), await ask()], [200, 200, 200, 429]);
+    assert.equal(await ask({ "x-web-server-key": "a-key-for-the-web-server" }), 200);
+    assert.equal(await ask({ "x-web-server-key": "something else" }), 429);
+    await limited.close();
+  });
+
   test("config reports the fee and the latest XTZ rate", async () => {
     assert.equal((await get("/v1/config")).body.xtzUsd.at, null);
     await recordRate(t.database.db, 0.31, new Date("2026-12-19T10:00:30Z"));

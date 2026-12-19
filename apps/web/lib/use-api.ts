@@ -5,11 +5,13 @@
 // refetches whatever is being shown.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { get } from "./api";
+import { ApiError, get } from "./api";
 
 interface Entry {
   data?: unknown;
   error?: Error;
+  /** Failures in a row. */
+  fails?: number;
   at: number;
   promise?: Promise<void>;
 }
@@ -23,7 +25,13 @@ function load(path: string) {
   if (prev?.promise) return prev.promise;
   const promise = get(path).then(
     (data) => void cache.set(path, { data, at: Date.now() }),
-    (error: Error) => void cache.set(path, { data: prev?.data, error, at: Date.now() }),
+    (error: Error) => {
+      const fails = (prev?.fails ?? 0) + 1;
+      cache.set(path, { data: prev?.data, error, fails, at: Date.now() });
+      // No answer, too many requests or a fault of the server: these pass. A refusal does not.
+      const passes = !(error instanceof ApiError) || error.status === 429 || error.status >= 500;
+      if (passes && fails <= 6) setTimeout(() => listeners.get(path)?.size && void load(path), Math.min(30_000, 1_500 * 2 ** fails));
+    },
   );
   cache.set(path, { ...prev, at: prev?.at ?? 0, promise });
   return promise.then(() => notify(path));

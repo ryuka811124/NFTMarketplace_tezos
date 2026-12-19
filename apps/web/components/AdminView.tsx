@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useState } from "react";
 import { OwnerChip } from "@/components/Cards";
+import { AddCollection, Investors, RentDesk } from "@/components/AdminProperty";
 import { REASONS } from "@/components/Trust";
 import { Empty, Tez } from "@/components/ui";
 import { api, type AdminCase, type FlaggedSale, type Me, type ModAction, type Target } from "@/lib/api";
-import { shortAddr } from "@/lib/data";
+import { fmtUsd, shortAddr } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { invalidate, useApi } from "@/lib/use-api";
 
-const TABS = { cases: "Reports and requests", flags: "Suspicious sales", act: "Act on something", blocked: "Blocked addresses", log: "Decisions" };
+const TABS = { cases: "Reports and requests", investors: "Investors", rent: "Rent", add: "Add a collection", flags: "Suspicious sales", act: "Act on something", blocked: "Blocked addresses", log: "Decisions" };
 type Tab = keyof typeof TABS;
 
 const ACTION: Record<ModAction, string> = {
@@ -28,7 +29,7 @@ const ACTION: Record<ModAction, string> = {
 const day = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Run a decision, say how it went, and reload everything it may have changed. */
-function useDecide() {
+export function useDecide() {
   const { toast } = useStore();
   return async (job: () => Promise<unknown>, done: string) => {
     try {
@@ -67,6 +68,9 @@ export default function AdminView() {
       </div>
       <div className="pt-6">
         {tab === "cases" && <Cases />}
+        {tab === "investors" && <Investors />}
+        {tab === "rent" && <RentDesk />}
+        {tab === "add" && <AddCollection />}
         {tab === "flags" && <Flags />}
         {tab === "act" && <Act />}
         {tab === "blocked" && <Blocked />}
@@ -95,13 +99,13 @@ function CaseCard({ c }: { c: AdminCase }) {
   const decide = useDecide();
   const [note, setNote] = useState("");
   const [actions, setActions] = useState<ModAction[]>([]);
-  const choices: ModAction[] = c.kind === "verify" ? [] : c.target.address ? ["ban"] : c.target.tokenId == null ? ["delist", "hide", "unverify"] : ["delist", "hide", "block_file"];
+  const choices: ModAction[] = c.kind !== "report" ? [] : c.target.address ? ["ban"] : c.target.tokenId == null ? ["delist", "hide", "unverify"] : ["delist", "hide", "block_file"];
   const close = (decision: "upheld" | "rejected") => decide(() => api.adminClose(c.id, { decision, actions: decision === "upheld" ? actions : [], note }), "Case closed");
   return (
     <div className="panel p-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-semibold">{REASONS[c.reason] ?? c.reason}</span>
-        {c.about ? <Link href={c.about.href} className="text-brand break-all">{c.about.name}</Link> : <span className="text-muted">no longer there</span>}
+        {c.about ? <Link href={c.about.href} className="text-brand break-all">{c.about.name}</Link> : c.kind === "issuer" ? <span>{String(c.data?.name ?? "")}</span> : <span className="text-muted">no longer there</span>}
         {c.others > 0 && <span className="text-sand text-[13px]">{c.others} more {c.others === 1 ? "report" : "reports"} about this</span>}
       </div>
       <div className="mt-1 text-[13px] text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -109,6 +113,11 @@ function CaseCard({ c }: { c: AdminCase }) {
         <span>{day(c.createdAt)}</span>
         {c.about?.creator && <span className="inline-flex items-center gap-2">Creator <OwnerChip addr={c.about.creator} /></span>}
       </div>
+      {c.data && (
+        <dl className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-4 text-sm">
+          {[["Address", c.data.address], ["SPV", c.data.spv], ["Valuation", fmtUsd(Number(c.data.valuationUsd))], ["Units", Number(c.data.units).toLocaleString("en-US")], ["Target yield", `${c.data.yieldPct}%`]].map(([k, v]) => <div key={k}><dt className="label">{k}</dt><dd className="mt-1 break-words">{v}</dd></div>)}
+        </dl>
+      )}
       {c.details && <p className="mt-3 text-sm whitespace-pre-line break-words">{c.details}</p>}
       {/* Written by strangers: shown in full, never opened with our address. */}
       {c.links.map((l) => <a key={l} href={l} target="_blank" rel="noopener noreferrer nofollow ugc" className="mt-2 block text-[13px] text-brand break-all">{l}</a>)}
@@ -120,9 +129,9 @@ function CaseCard({ c }: { c: AdminCase }) {
             </div>
           )}
           <div className="flex flex-col sm:flex-row gap-2">
-            <input className="input flex-1" maxLength={2000} placeholder="Note (the person who asked sees it for badge requests)" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
-            <button className="btn btn-ghost" onClick={() => close("rejected")}>{c.kind === "verify" ? "Turn down" : "No action"}</button>
-            <button className="btn btn-primary" disabled={c.kind === "report" && !actions.length} onClick={() => close("upheld")}>{c.kind === "verify" ? "Give the badge" : "Uphold"}</button>
+            <input className="input flex-1" maxLength={2000} placeholder="Note (the person who asked sees it for badge requests and new properties)" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
+            <button className="btn btn-ghost" onClick={() => close("rejected")}>{c.kind === "report" ? "No action" : "Turn down"}</button>
+            <button className="btn btn-primary" disabled={c.kind === "report" && !actions.length} onClick={() => close("upheld")}>{c.kind === "verify" ? "Give the badge" : c.kind === "issuer" ? "Accept" : "Uphold"}</button>
           </div>
         </div>
       ) : (
@@ -224,6 +233,14 @@ function Blocked() {
   );
 }
 
+const LOGGED: Record<string, string> = {
+  count_sale: "Count a sale",
+  exclude_sale: "Leave a sale out",
+  approve_investor: "Approve an investor",
+  reject_investor: "Turn an investor down",
+  add_collection: "Add a collection",
+};
+
 function Log() {
   const rows = useApi<{ log: { id: number; admin: string; action: string; target: string; note: string; createdAt: string }[] }>("/v1/admin/log").data?.log;
   if (!rows) return <div className="panel h-40 animate-pulse" />;
@@ -233,7 +250,7 @@ function Log() {
       {rows.map((l) => (
         <div key={l.id} className="px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="text-muted num w-44">{day(l.createdAt)}</span>
-          <span className="font-medium">{ACTION[l.action as ModAction] ?? (l.action === "count_sale" ? "Count a sale" : "Leave a sale out")}</span>
+          <span className="font-medium">{ACTION[l.action as ModAction] ?? LOGGED[l.action] ?? l.action}</span>
           <span className="num break-all">{l.target}</span>
           <span className="text-muted flex-1">{l.note}</span>
           <OwnerChip addr={l.admin} />

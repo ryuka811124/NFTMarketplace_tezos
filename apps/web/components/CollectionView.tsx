@@ -9,6 +9,7 @@ import CollectionLogo from "@/components/CollectionLogo";
 import { ItemCard } from "@/components/Cards";
 import { ReportButton, VerifyButton } from "@/components/Trust";
 import AlertModal from "@/components/AlertModal";
+import PropertyView from "@/components/PropertyView";
 import ActivityTable from "@/components/ActivityTable";
 import { OfferModal } from "@/components/TradeModals";
 import { Columns, SaleScatter, type Sale } from "@/components/charts";
@@ -28,13 +29,14 @@ interface TraitStat {
   floor: number | null;
 }
 
-type Tab = "items" | "activity" | "analytics" | "about";
+type Tab = "items" | "property" | "activity" | "analytics" | "about";
 
 export default function CollectionView({ initial }: { initial: Collection }) {
   // The provider's copy is refreshed every minute; the server's is the start.
   const c = useCollection(initial.slug) ?? initial;
   const store = useStore();
-  const [tab, setTab] = useState<Tab>("items");
+  // ?tab=property, from a link on an item page.
+  const [tab, setTab] = useState<Tab>(useSearchParams().get("tab") === "property" && initial.estate ? "property" : "items");
   const [alertOpen, setAlertOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const cheapest = useApi<Page>(`/v1/collections/${c.slug}/items?status=listed&sort=low&limit=20`).data?.items.map(store.view).find((x) => x.price != null && !isMine(store, x));
@@ -129,7 +131,7 @@ export default function CollectionView({ initial }: { initial: Collection }) {
         )}
 
         <div className="mt-8 flex gap-6 border-b border-line overflow-x-auto no-scrollbar">
-          {(["items", "activity", "analytics", "about"] as Tab[]).map((t) => (
+          {(["items", ...(c.estate ? ["property"] : []), "activity", "analytics", "about"] as Tab[]).map((t) => (
             <button key={t} className="tab capitalize shrink-0" data-on={tab === t} onClick={() => setTab(t)}>
               {t}
             </button>
@@ -137,6 +139,7 @@ export default function CollectionView({ initial }: { initial: Collection }) {
         </div>
 
         {tab === "items" && <Items c={c} />}
+        {tab === "property" && <PropertyView c={c} />}
         {tab === "activity" && <ActivityTable slug={c.slug} />}
         {tab === "analytics" && <Analytics c={c} />}
         {tab === "about" && <About c={c} />}
@@ -155,10 +158,9 @@ function EstatePanel({ c }: { c: Collection }) {
           <Building2 className="w-4 h-4" /> Property interest · {e.type}
         </div>
         <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-5">
-          <Stat label="Valuation">{fmtUsd(e.valuationUsd)}</Stat>
+          <Stat label="Value at issue">{fmtUsd(e.valuationUsd)}</Stat>
           <Stat label="Target yield"><span className="text-mint">{e.targetYield}%</span></Stat>
-          <Stat label="Unit price">${e.unitPriceUsd}</Stat>
-          <Stat label="Occupancy">{e.occupancy}%</Stat>
+          <Stat label="Issue price">${e.unitPriceUsd}</Stat>
           <Stat label="Location">{e.location}</Stat>
           <Stat label="Minimum">{fmtUsd(e.minInvestUsd)}</Stat>
           <Stat label="Distributions"><span className="text-[13px]">{e.distributions}</span></Stat>
@@ -184,7 +186,6 @@ function EstatePanel({ c }: { c: Collection }) {
             ["Token", "FA2 membership interest"],
             ["Transfer rule", "Only verified (KYC) addresses can hold"],
             ["Settlement", "Final in ~15 seconds on Tezos"],
-            ["Documents", "Operating agreement, appraisal, title"],
           ].map(([k, v]) => (
             <li key={k} className="flex justify-between gap-4">
               <span className="text-muted">{k}</span>

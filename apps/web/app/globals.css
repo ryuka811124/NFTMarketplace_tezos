@@ -17,6 +17,7 @@
   --brand-deep: #0b3dd6;
   --brand-ink: #ffffff;
   --sand: #c3d0ea; /* estate: brushed silver */
+  --gold: #c98a2b; /* the second line of a chart, beside brand */
   --violet: #8b7dff; /* games */
   --mint: #34d39a;
   --rose: #ff5d73;
@@ -43,6 +44,7 @@
   --brand-deep: #0a3bb8;
   --brand-ink: #ffffff;
   --sand: #5d6c8a;
+  --gold: #b26a00;
   --violet: #5b4ee8;
   --mint: #0c9a68;
   --rose: #dc3650;
@@ -69,6 +71,7 @@
   --color-brand-2: var(--brand-2);
   --color-brand-deep: var(--brand-deep);
   --color-sand: var(--sand);
+  --color-gold: var(--gold);
   --color-violet: var(--violet);
   --color-mint: var(--mint);
   --color-rose: var(--rose);

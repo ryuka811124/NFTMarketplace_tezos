@@ -5,7 +5,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { rowsOf, type Db } from "./db/client";
 import { jobs } from "./db/schema";
 
-export type JobKind = "email" | "telegram" | "push" | "webhook";
+export type JobKind = "email" | "telegram" | "push" | "webhook" | "registry";
 export type Handlers = Partial<Record<JobKind, (payload: never) => Promise<void>>>;
 
 /** Thrown by a handler when trying again is useless. */

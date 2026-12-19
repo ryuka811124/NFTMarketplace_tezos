@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
@@ -17,10 +18,16 @@ import { catalogRoutes } from "./routes/catalog";
 import { mediaRoutes } from "./routes/media";
 import { moderationRoutes } from "./routes/moderation";
 import { notificationRoutes } from "./routes/notifications";
+import { propertyRoutes } from "./routes/property";
 import { partnerKeys, partnerRoutes } from "./routes/partners";
 import { streamRoutes } from "./routes/stream";
 import type { SendMail } from "./notify/channels";
 import type { Secrets } from "./secret";
+
+const sameText = (a: string, b: string) => {
+  const [x, y] = [a, b].map((s) => createHash("sha256").update(s).digest());
+  return timingSafeEqual(x, y);
+};
 
 export interface AppDeps {
   config: Config;
@@ -43,7 +50,8 @@ export async function buildApp({ config, database, blobs, pinner, secrets, mail 
   partnerKeys(app, database.db);
   await app.register(rateLimit, {
     timeWindow: "1 minute",
-    max: (req) => (req.partner && req.partner !== "bad" ? 1_200 : 300),
+    max: (req) => (req.partner && req.partner !== "bad" ? 1_200 : config.RATE_LIMIT),
+    allowList: (req) => !!config.WEB_SERVER_KEY && sameText(String(req.headers["x-web-server-key"] ?? ""), config.WEB_SERVER_KEY),
     keyGenerator: (req) => (req.partner && req.partner !== "bad" ? `key ${req.partner.id}` : req.ip),
   });
   await app.register(websocket, { options: { maxPayload: 1024 } });
@@ -83,6 +91,7 @@ export async function buildApp({ config, database, blobs, pinner, secrets, mail 
   catalogRoutes(app, database.db, config);
   accountRoutes(app, database.db, config);
   moderationRoutes(app, database.db, config);
+  propertyRoutes(app, database.db, config, secrets, blobs);
   notificationRoutes(app, database.db, config, secrets, mail);
   partnerRoutes(app, database.db, config, secrets);
   streamRoutes(app, database.db, config);

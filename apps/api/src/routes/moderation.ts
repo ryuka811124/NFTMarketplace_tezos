@@ -37,7 +37,7 @@ export function moderationRoutes(app: FastifyInstance, db: Db, config: Config) {
   /** Asked before a wallet signs a trade. */
   app.get("/v1/accounts/:address/screen", async (req) => ({ blocked: await isBlocked(db, address.parse((req.params as { address: string }).address)) }));
 
-  const open = async (reply: FastifyReply, row: Pick<typeof cases.$inferInsert, "kind" | "openedBy" | "reason" | "details" | "links"> & { target: CaseTarget }) => {
+  const open = async (reply: FastifyReply, row: Pick<typeof cases.$inferInsert, "openedBy" | "reason" | "details" | "links"> & { kind: "report" | "verify"; target: CaseTarget }) => {
     const about = await describe(db, row.target);
     if (!about) return reply.code(404).send({ error: "not found" });
     const [added] = await db.insert(cases).values({ ...row, targetKey: targetKey(row.target) }).onConflictDoNothing().returning({ id: cases.id });
@@ -81,7 +81,7 @@ export function moderationRoutes(app: FastifyInstance, db: Db, config: Config) {
   };
 
   app.get("/v1/admin/cases", adminOnly, async (req) => {
-    const q = z.object({ status: z.enum(["open", "upheld", "rejected"]).default("open"), kind: z.enum(["report", "verify"]).optional() }).parse(req.query);
+    const q = z.object({ status: z.enum(["open", "upheld", "rejected"]).default("open"), kind: z.enum(["report", "verify", "issuer"]).optional() }).parse(req.query);
     const rows = await db
       .select()
       .from(cases)
@@ -90,7 +90,7 @@ export function moderationRoutes(app: FastifyInstance, db: Db, config: Config) {
       .limit(100);
     return {
       cases: await Promise.all(
-        rows.map(async (r) => ({ ...r, about: await describe(db, r.target), others: rows.filter((x) => x.id !== r.id && x.kind === r.kind && x.targetKey === r.targetKey).length })),
+        rows.map(async (r) => ({ ...r, about: r.kind === "issuer" ? { name: String(r.data?.name), href: "/create?type=estate" } : await describe(db, r.target), others: rows.filter((x) => x.id !== r.id && x.kind === r.kind && x.targetKey === r.targetKey).length })),
       ),
     };
   });
@@ -111,12 +111,14 @@ export function moderationRoutes(app: FastifyInstance, db: Db, config: Config) {
       .set({ status: b.decision, note: b.note || null, closedBy: req.account!, closedAt: new Date() })
       .where(and(eq(cases.status, "open"), eq(cases.kind, row.kind), eq(cases.targetKey, row.targetKey)))
       .returning({ id: cases.id, openedBy: cases.openedBy });
-    const about = await describe(db, row.target);
+    const about = row.kind === "issuer" ? { name: String(row.data?.name), href: "/settings" } : await describe(db, row.target);
     const title =
-      row.kind === "verify"
+      row.kind === "issuer"
+        ? b.decision === "upheld" ? `${about?.name}: we want to go on with your property` : `${about?.name}: we cannot take this property`
+        : row.kind === "verify"
         ? b.decision === "upheld" ? `${row.target.address ? "Your account" : about?.name} is verified` : "Your request for a badge was turned down"
         : b.decision === "upheld" ? "We acted on your report" : "We looked at your report and took no action";
-    await notify(db, closed.map((c) => ({ address: c.openedBy, topic: "account" as const, key: `case-closed:${c.id}`, href: row.kind === "verify" ? (about?.href ?? "/settings") : "/settings", title, body: row.kind === "verify" ? b.note : (about?.name ?? "") })));
+    await notify(db, closed.map((c) => ({ address: c.openedBy, topic: "account" as const, key: `case-closed:${c.id}`, href: row.kind === "verify" ? (about?.href ?? "/settings") : "/settings", title, body: row.kind === "report" ? (about?.name ?? "") : b.note })));
     return { closed: closed.length };
   });
 

@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemorySigner } from "@taquito/signer";
 import { chromium } from "playwright-core";
-import { CONTRACTS, ON_CHAIN, TEST_KEY } from "./fixture";
+import { CONTRACTS, HOME, ON_CHAIN, TEST_KEY } from "./fixture";
 import { startRpc } from "./rpc";
 import { tests } from "./tests";
 
@@ -57,7 +57,7 @@ async function main() {
   let browser;
   try {
     const wallet = await new InMemorySigner(TEST_KEY).publicKeyHash();
-    once("npx", ["tsx", "test/e2e-database.ts", join(work, "db"), JSON.stringify({ contracts: CONTRACTS, slug: ON_CHAIN, wallet })], API);
+    once("npx", ["tsx", "test/e2e-database.ts", join(work, "db"), JSON.stringify({ contracts: CONTRACTS, slug: ON_CHAIN, home: HOME, wallet })], API);
     if (!process.argv.includes("--no-build") || !existsSync(join(WEB, ".next-e2e"))) once("npx", ["next", "build"], WEB);
     start("npx", ["tsx", "src/server.ts"], API, {
       PORT: String(PORT.api),
@@ -74,6 +74,8 @@ async function main() {
       INDEXER_POLL_MS: "3600000",
       RATES_ENABLED: "false",
       SANCTIONS_URLS: "",
+      // The tests are many visitors with one address.
+      RATE_LIMIT: "10000",
       ADMIN_ADDRESSES: wallet,
       TEZOS_NETWORK: "shadownet",
       INDEXER_MARKETPLACE: CONTRACTS.market,

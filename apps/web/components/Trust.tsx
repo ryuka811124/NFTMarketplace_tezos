@@ -16,6 +16,7 @@ export const REASONS: Record<string, string> = {
   offensive: "Offensive or illegal",
   other: "Something else",
   badge: "Verified badge",
+  property: "New property",
 };
 
 /** Text and links for our team, sent by `send`. */
@@ -115,7 +116,7 @@ export function MyCases() {
     <div className="mt-4 divide-y divide-line">
       {rows.map((c) => {
         const t = c.target;
-        const href = t.address ? `/profile/${t.address}` : t.tokenId == null ? `/collection/${t.slug}` : `/item/${t.slug}/${t.tokenId}`;
+        const href = c.kind === "issuer" ? "/create?type=estate" : t.address ? `/profile/${t.address}` : t.tokenId == null ? `/collection/${t.slug}` : `/item/${t.slug}/${t.tokenId}`;
         return (
           <div key={c.id} className="py-3 text-sm flex items-start justify-between gap-4">
             <div>

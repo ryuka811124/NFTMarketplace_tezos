@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { b58Encode, PrefixV2 } from "@taquito/utils";
 import { cidOf } from "../../api/src/media/cid";
-import { CONTRACTS } from "./fixture";
+import { CONTRACTS, HOLDERS } from "./fixture";
 
 const BUILD = join(__dirname, "../../../contracts/build");
 const FILE: Record<string, string> = {
@@ -17,6 +17,7 @@ const FILE: Record<string, string> = {
   [CONTRACTS.art]: "collection",
   [CONTRACTS.drops]: "drops",
   [CONTRACTS.rent]: "rent",
+  [CONTRACTS.registry]: "registry",
 };
 
 type Node = { prim: string; args?: Node[]; annots?: string[] };
@@ -47,6 +48,8 @@ export function startRpc(port: number) {
   const header = (n: number) => ({ level: n, hash: blockHash(n), predecessor: blockHash(n - 1), timestamp: new Date().toISOString(), proto: 1, chain_id: "NetXsqzbfFenSTS" });
 
   const answer = (method: string, path: string): unknown => {
+    // As TzKT would answer: who held the property at a block.
+    if (path.startsWith("/tzkt/v1/tokens/historical_balances/")) return HOLDERS.map(([address, balance]) => ({ account: { address }, balance }));
     if (path === "/e2e/send") {
       ops.set(++level, opHash(level));
       return opHash(level);

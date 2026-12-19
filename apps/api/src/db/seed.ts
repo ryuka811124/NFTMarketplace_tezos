@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import { COLLECTIONS, DROPS, fakeAddr, fakeOpHash, getActivity, getItems, priceHistory, volumeHistory, XTZ_USD } from "../demo/catalogue";
 import { hashStr, mulberry32 } from "@terrastra/shared";
 import type { Db } from "./client";
-import { activity, collectionStats, collectionStatsDaily, collections, drops, holdings, listings, offers, tokens } from "./schema";
+import { activity, collectionStats, collectionStatsDaily, collections, drops, holdings, listings, offers, propertyUpdates, rentDistributions, tokens } from "./schema";
 
 export const toMutez = (tez: number) => Math.round(tez * 1_000_000);
 /** Seeded listings and offers belong to no contract. */
@@ -60,6 +60,38 @@ export async function seedDemo(db: Db, now = new Date()) {
         listedPct: c.listedPct,
         spark: c.spark,
       });
+      if (c.estate) {
+        const e = c.estate;
+        const quarters = [4, 3, 2, 1].map((q) => ({ q, at: new Date(now.getTime() - (q * 91 - 20) * 86_400_000) }));
+        await tx.insert(propertyUpdates).values(
+          quarters.map(({ q, at }) => ({
+            slug: c.slug,
+            day: utcDay(at),
+            valuationUsd: Math.round((e.valuationUsd * (1 - (q - 1) * 0.011)) / 1000) * 1000,
+            occupancyPct: Math.min(100, e.occupancy + ((q * 3) % 5) - 2 * (q === 1 ? 0 : 1)),
+            nextPayout: utcDay(new Date(at.getTime() + 91 * 86_400_000)),
+            areaRentUsd: +(18 + (c.slug.length % 7) * 2.4 + (4 - q) * 0.3).toFixed(1),
+            areaVacancyPct: +(4 + (c.slug.length % 5) * 0.9 - (4 - q) * 0.1).toFixed(1),
+            source: "Demo figures",
+            by: c.creatorAddr,
+          })),
+        );
+        await tx.insert(rentDistributions).values(
+          quarters.map(({ q, at }) => ({
+            rentContract: `demo:${c.slug}`,
+            id: 5 - q,
+            contract: c.contract,
+            tokenId: 0,
+            period: `Q${Math.floor(at.getUTCMonth() / 3) + 1} ${at.getUTCFullYear()}`,
+            snapshotLevel: 0,
+            totalMutez: toMutez((e.valuationUsd * (e.targetYield / 100) * (0.23 + (4 - q) * 0.008)) / XTZ_USD),
+            status: "final" as const,
+            deadline: new Date(at.getTime() + 400 * 86_400_000),
+            openedAt: at,
+            xtzUsd: XTZ_USD,
+          })),
+        );
+      }
       // Ninety days of history, ending on today's figures.
       const floors = priceHistory(c.slug.length * 77, c.floor, 90);
       const volumes = volumeHistory(c.slug.length * 13, c.vol1d, 90);

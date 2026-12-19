@@ -100,3 +100,28 @@ export const transfer = (fa2: string, p: { from: string; to: string; tokenId: nu
   entrypoint: "transfer",
   args: [{ from_: p.from, txs: [{ to_: p.to, token_id: p.tokenId, amount: p.amount }] }],
 });
+
+/* ---------------------------------------------------- For our own team */
+
+/** Pay rent in for a property: the money is held until it is shared out. */
+export const openRent = (rent: string, p: { fa2: string; tokenId: number; period: string; level: number; deadline: Date; mutez: number }): Call => ({
+  to: rent,
+  entrypoint: "open",
+  args: { token: p.fa2, token_id: p.tokenId, period: p.period, snapshot_level: p.level, deadline: p.deadline.toISOString() },
+  mutez: p.mutez,
+});
+
+export const allocateRent = (rent: string, id: number, shares: { holder: string; mutez: number }[]): Call => ({
+  to: rent,
+  entrypoint: "allocate",
+  args: { id, shares: shares.map((s) => ({ holder: s.holder, amount: s.mutez })) },
+});
+
+/** After this, holders can collect, and nothing can be changed. */
+export const finalizeRent = (rent: string, id: number): Call => ({ to: rent, entrypoint: "finalize", args: id });
+
+/** Take back a payout that was not finalized. */
+export const cancelRent = (rent: string, id: number): Call => ({ to: rent, entrypoint: "cancel", args: id });
+
+/** Set who may hold property units. Tier 0 removes an address. */
+export const setInvestors = (registry: string, batch: { address: string; tier: number; expiry: string | null }[]): Call => ({ to: registry, entrypoint: "set_status", args: batch });

@@ -7,6 +7,9 @@ import type { SiteConfig } from "./api";
 /** The API's address from the web server; inside a cluster it can differ from the public one. */
 const BASE = (process.env.API_INTERNAL_URL || API_URL).replace(/\/$/, "");
 
+/** Pages for every visitor are read from one address, so the API must not limit it. */
+const KEY: Record<string, string> = process.env.WEB_SERVER_KEY ? { "x-web-server-key": process.env.WEB_SERVER_KEY } : {};
+
 export class ApiDown extends Error {}
 
 /**
@@ -17,7 +20,7 @@ export class ApiDown extends Error {}
 export async function apiGet<T>(path: string, revalidate?: number): Promise<T | null> {
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { ...(revalidate ? { next: { revalidate } } : { cache: "no-store" as const }), signal: AbortSignal.timeout(8000) });
+    res = await fetch(`${BASE}${path}`, { ...(revalidate ? { next: { revalidate } } : { cache: "no-store" as const }), headers: KEY, signal: AbortSignal.timeout(8000) });
   } catch (err) {
     throw new ApiDown(`the Terrastra API did not answer: ${String(err)}`);
   }

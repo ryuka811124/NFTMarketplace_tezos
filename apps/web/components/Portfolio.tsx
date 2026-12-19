@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { AreaChart, Empty, Tez } from "@/components/ui";
-import type { PortfolioData } from "@/lib/api";
+import type { PortfolioData, RentShare } from "@/lib/api";
 import { API_URL } from "@/lib/chain";
 import { useCatalog } from "@/lib/catalog";
+import { claimRent } from "@/lib/calls";
 import { fmtUsd } from "@/lib/data";
+import { useTx } from "@/lib/use-tx";
 import { useApi } from "@/lib/use-api";
 
 /** A gain or a loss: a sign as well as a colour. */
@@ -18,6 +20,30 @@ function Gain({ v }: { v: number | null }) {
       {v > 0 ? "+" : v < 0 ? "−" : ""}
       <Tez v={Math.abs(v)} compact={false} />
     </span>
+  );
+}
+
+/** Rent that waits for this holder. One operation collects all of a contract's payouts. */
+function RentToCollect({ address }: { address: string }) {
+  const { data, refresh } = useApi<{ rent: RentShare[] }>(`/v1/accounts/${address}/rent`, { every: 60_000 });
+  const tx = useTx();
+  const due = (data?.rent ?? []).filter((r) => !r.claimedAt && Date.parse(r.deadline) > Date.now());
+  if (!due.length) return null;
+  const total = due.reduce((a, r) => a + r.amount, 0);
+  const byContract = Map.groupBy(due, (r) => r.rentContract);
+  return (
+    <div className="panel p-5 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div className="label">Rent to collect</div>
+        <div className="text-2xl font-semibold mt-1"><Tez v={total} compact={false} /></div>
+        <div className="text-[13px] text-muted mt-1">{due.map((r) => `${r.name}, ${r.period}`).join(" · ")}</div>
+      </div>
+      <button className="btn btn-primary h-12 px-6" disabled={tx.busy} onClick={async () => {
+        if (await tx.run("Rent collected", [...byContract].map(([rent, rows]) => claimRent(rent, address, rows.map((r) => r.id))))) refresh();
+      }}>
+        {tx.label ?? "Collect"}
+      </button>
+    </div>
   );
 }
 
@@ -47,6 +73,7 @@ export default function Portfolio({ address, demo }: { address: string; demo: nu
   ];
   return (
     <div className="space-y-4">
+      <RentToCollect address={address} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {tiles.map((x) => (
           <div key={x.label} className="panel p-5">

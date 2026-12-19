@@ -244,7 +244,7 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
               <div className="flex items-center gap-2 text-sand text-sm font-semibold"><Building2 className="w-4 h-4" /> Property economics</div>
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
                 <div><div className="label mb-1">Target yield</div><div className="font-semibold text-mint num">{c.estate.targetYield}%</div></div>
-                <div><div className="label mb-1">Est. per year</div><div className="font-semibold num">${((it.units ?? 0) * c.estate.unitPriceUsd * c.estate.targetYield / 100).toFixed(0)}</div></div>
+                <div><div className="label mb-1">Est. per year</div><div className="font-semibold num">${((it.units ?? 1) * c.estate.unitPriceUsd * c.estate.targetYield / 100).toFixed(0)}</div></div>
                 <div><div className="label mb-1">Paid</div><div className="font-semibold">{c.estate.distributions.split(",")[0]}</div></div>
                 <div><div className="label mb-1">Location</div><div className="font-semibold">{c.estate.location.split(",")[0]}</div></div>
               </div>
@@ -260,9 +260,7 @@ function ItemPage({ c, initial }: { c: Collection; initial: ItemDetail }) {
                 )}
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {["Operating agreement", "Appraisal 2026", "Title report", "Rent roll"].map((d) => (
-                  <span key={d} className="chip"><FileText className="w-3.5 h-3.5" /> {d}</span>
-                ))}
+                <Link href={`/collection/${slug}?tab=property`} className="chip"><FileText className="w-3.5 h-3.5" /> Documents, rent and valuation</Link>
               </div>
             </div>
           )}

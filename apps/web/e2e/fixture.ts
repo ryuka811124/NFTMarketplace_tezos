@@ -12,9 +12,16 @@ export const CONTRACTS = {
   game: "KT1Lpr2ofgH3nJA4fs7VtGUbacLuBmDamGzc",
   art: "KT1CGhwMaUb8iwL4v68F1m3BM8gBrB3aqom1",
   drops: "KT1M5QFtNV3cvgkxgEdiG5xe29Ef4HgU4KdK",
+  property: "KT19D1u4WyB8zneJYp4ptqoaugrGPrs7Kg66",
   registry: "KT1FKjCGGohWucDVX9A2nK5sVfjD8jogNZfj",
   rent: "KT1CsV3cQcXMAmsPuqUn4PxBVqhnz46Yy67K",
 };
+
+/** Who held the property at the block of a payout, with their units. */
+export const HOLDERS: [string, string][] = [["tz1eZZ1iwiSRH8qM8VTHZFjtBN6MGfgNgmnM", "3"], ["tz1NMTKFgZc1qLhmkcYADKLLMuu9KcEuBXj8", "1"]];
+
+/** The demo property that the tests treat as deployed. */
+export const HOME = "mercer-block";
 
 /** The demo collection that the tests treat as deployed. */
 export const ON_CHAIN = "glass-bodies";

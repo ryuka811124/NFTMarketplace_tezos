@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, LayoutGrid, Rows3, SlidersHorizontal, Star } from "lucide-react";
 import Artwork from "@/components/Artwork";
+import PropertyMap from "@/components/PropertyMap";
 import CollectionLogo from "@/components/CollectionLogo";
 import { ItemCard } from "@/components/Cards";
 import { CardSkeletons, CatBadge, Change, Empty, Sparkline, Tez, Verified } from "@/components/ui";
@@ -28,7 +29,8 @@ function Explore() {
   const router = useRouter();
   const path = usePathname();
   const cat = (params.get("cat") as Category | null) ?? "all";
-  const view = params.get("view") === "items" ? "items" : "collections";
+  const views = cat === "estate" ? (["collections", "items", "map"] as const) : (["collections", "items"] as const);
+  const view = views.find((v) => v === params.get("view")) ?? "collections";
   const set = (k: string, v: string | null) => {
     const p = new URLSearchParams(params.toString());
     if (v == null) p.delete(k);
@@ -46,8 +48,8 @@ function Explore() {
           <p className="text-muted mt-2 max-w-2xl text-sm">{meta ? meta.blurb : "Property interests, game assets and art, priced in tez and settled on Tezos."}</p>
         </div>
         <div className="flex rounded-full border border-line p-1">
-          {(["collections", "items"] as const).map((v) => (
-            <button key={v} onClick={() => set("view", v === "items" ? "items" : null)} className={`px-4 h-8 rounded-full text-sm font-medium capitalize ${view === v ? "bg-fg text-bg" : "text-muted hover:text-fg"}`}>
+          {views.map((v) => (
+            <button key={v} onClick={() => set("view", v === "collections" ? null : v)} className={`px-4 h-8 rounded-full text-sm font-medium capitalize ${view === v ? "bg-fg text-bg" : "text-muted hover:text-fg"}`}>
               {v}
             </button>
           ))}
@@ -60,7 +62,7 @@ function Explore() {
           </button>
         ))}
       </div>
-      {view === "collections" ? <CollectionsTable cat={cat} /> : <ItemsGrid cat={cat} />}
+      {view === "collections" ? <CollectionsTable cat={cat} /> : view === "map" ? <PropertyMap /> : <ItemsGrid cat={cat} />}
     </div>
   );
 }

@@ -74,6 +74,7 @@ const SEEDS: Seed[] = [
     itemNoun: "Lot",
     estate: {
       location: "Scottsdale, Arizona",
+      at: { lat: 33.494, lng: -111.926 },
       type: "Single-family portfolio",
       valuationUsd: 18_400_000,
       targetYield: 6.1,
@@ -114,6 +115,7 @@ const SEEDS: Seed[] = [
     itemNoun: "Lot",
     estate: {
       location: "Austin, Texas",
+      at: { lat: 30.267, lng: -97.743 },
       type: "Mixed-use residential",
       valuationUsd: 28_600_000,
       targetYield: 7.4,
@@ -154,6 +156,7 @@ const SEEDS: Seed[] = [
     itemNoun: "Lot",
     estate: {
       location: "Seattle, Washington",
+      at: { lat: 47.606, lng: -122.332 },
       type: "Multifamily",
       valuationUsd: 16_750_000,
       targetYield: 5.8,
@@ -195,6 +198,7 @@ const SEEDS: Seed[] = [
     itemNoun: "Lot",
     estate: {
       location: "Coral Gables, Florida",
+      at: { lat: 25.721, lng: -80.268 },
       type: "Residential towers",
       valuationUsd: 59_000_000,
       targetYield: 6.6,
@@ -236,6 +240,7 @@ const SEEDS: Seed[] = [
     itemNoun: "Lot",
     estate: {
       location: "Los Cabos, Mexico",
+      at: { lat: 22.89, lng: -109.916 },
       type: "Hospitality villas",
       valuationUsd: 22_800_000,
       targetYield: 8.2,

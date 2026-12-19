@@ -58,12 +58,29 @@ const Env = z.object({
   VAPID_PRIVATE_KEY: optional,
   /** Let webhooks reach private addresses. For tests only. */
   WEBHOOKS_ALLOW_PRIVATE: z.string().default("false").transform((v) => v === "true"),
+  /** Requests a minute from one address, without a partner key. */
+  RATE_LIMIT: z.coerce.number().int().positive().default(300),
+  /** Shared with the web server, whose pages are read for every visitor: it is not limited. */
+  WEB_SERVER_KEY: z.string().min(16).optional().or(z.literal("").transform(() => undefined)),
   /** Wallets that may open /admin: verify, hide, ban. */
   ADMIN_ADDRESSES: z
     .string()
     .default("")
     .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean))
     .refine((list) => list.every((a) => /^tz[1-4][1-9A-HJ-NP-Za-km-z]{33}$/.test(a)), "must be tz addresses, separated by commas"),
+  /** Identity checks with Persona (withpersona.com). Without it, our team decides by hand. */
+  PERSONA_API_KEY: optional,
+  PERSONA_TEMPLATE_ID: optional,
+  PERSONA_WEBHOOK_SECRET: optional,
+  /** An operator of the registry contract: writes approved investors to the chain. */
+  KYC_OPERATOR_KEY: optional,
+  /** Days until an investor has to be checked again. */
+  KYC_VALID_DAYS: z.coerce.number().int().min(1).max(1_825).default(365),
+  /** The Tezos nodes this server talks to, in order. */
+  TEZOS_RPC_URLS: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean)),
   /** Lists whose Tezos addresses are blocked, read once a day. Empty switches it off. */
   SANCTIONS_URLS: z
     .string()
@@ -102,5 +119,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     parsed.TZKT_URL ?? (parsed.TEZOS_NETWORK === "mainnet" ? "https://api.tzkt.io" : "https://api.shadownet.tzkt.io");
   const COOKIE_SECURE = parsed.COOKIE_SECURE ? parsed.COOKIE_SECURE === "true" : parsed.NODE_ENV === "production";
   const EMBED_WORKERS = parsed.EMBED_WORKERS ? parsed.EMBED_WORKERS === "true" : !parsed.DATABASE_URL;
-  return { ...parsed, tzktUrl, COOKIE_SECURE, EMBED_WORKERS };
+  const TEZOS_RPC_URLS = parsed.TEZOS_RPC_URLS.length
+    ? parsed.TEZOS_RPC_URLS
+    : parsed.TEZOS_NETWORK === "mainnet"
+      ? ["https://rpc.tzkt.io/mainnet", "https://mainnet.smartpy.io"]
+      : ["https://rpc.shadownet.teztnets.com", "https://rpc.tzkt.io/shadownet"];
+  return { ...parsed, TEZOS_RPC_URLS, tzktUrl, COOKIE_SECURE, EMBED_WORKERS };
 }

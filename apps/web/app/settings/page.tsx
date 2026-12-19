@@ -85,6 +85,7 @@ function Settings() {
 
 function Trust() {
   const { data } = useApi<Me>("/v1/me");
+  const { verified, setKycOpen } = useStore();
   if (!data) return null;
   return (
     <section className="panel p-6">
@@ -94,6 +95,13 @@ function Trust() {
           <p className="text-sm text-muted">A badge shows that our team checked who you are.</p>
         </div>
         {data.profile.verified ? <span className="inline-flex items-center gap-1.5 text-sm"><Verified /> Verified</span> : <VerifyButton name="your account" button />}
+      </div>
+      <div className="mt-4 pt-4 border-t border-line flex items-center justify-between gap-4 flex-wrap">
+        <div>
+          <div className="font-medium">Investor check</div>
+          <p className="text-sm text-muted">{verified ? "Your address can hold property units." : "Needed only to hold property units."}</p>
+        </div>
+        <button className="btn btn-soft" onClick={() => setKycOpen(true)}>{verified ? "See details" : "Check my status"}</button>
       </div>
       <MyCases />
       {data.admin && <Link href="/admin" className="btn btn-soft mt-5">Open the admin page</Link>}

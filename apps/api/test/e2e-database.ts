@@ -1,6 +1,6 @@
 // Prepares a database for the web app's end-to-end tests (apps/web/e2e): the
-// demo catalogue, with one collection and one drop turned into on-chain ones.
-// Usage: tsx test/e2e-database.ts <folder> <json: contracts, slug, wallet>
+// demo catalogue, with two collections and one drop turned into on-chain ones.
+// Usage: tsx test/e2e-database.ts <folder> <json: contracts, slug, home, wallet>
 
 import { and, eq, sql } from "drizzle-orm";
 import { openDatabase } from "../src/db/client";
@@ -8,19 +8,23 @@ import * as t from "../src/db/schema";
 import { seedDemo } from "../src/db/seed";
 
 const [dir, json] = process.argv.slice(2);
-const { contracts, slug, wallet } = JSON.parse(json) as { contracts: Record<string, string>; slug: string; wallet: string };
+const { contracts, slug, home, wallet } = JSON.parse(json) as { contracts: Record<string, string>; slug: string; home: string; wallet: string };
 const { db, migrate, close } = await openDatabase({ pgliteDir: dir });
 await migrate();
 await seedDemo(db);
 
-const [c] = await db.select().from(t.collections).where(eq(t.collections.slug, slug));
-const from = c.contract;
-const to = { contract: contracts.art };
-// The address is a key that other tables point to, so it changes with the checks off.
-await db.execute(sql`set session_replication_role = replica`);
-for (const table of [t.tokens, t.holdings, t.listings, t.offers, t.activity]) await db.update(table).set(to).where(eq(table.contract, from));
-await db.update(t.collections).set({ ...to, indexed: true }).where(eq(t.collections.slug, slug));
-await db.execute(sql`set session_replication_role = origin`);
+/** Give a demo collection an address, as if it were deployed. Returns what it was. */
+async function deploy(slug: string, contract: string) {
+  const [c] = await db.select().from(t.collections).where(eq(t.collections.slug, slug));
+  // The address is a key that other tables point to, so it changes with the checks off.
+  await db.execute(sql`set session_replication_role = replica`);
+  for (const table of [t.tokens, t.holdings, t.listings, t.offers, t.activity, t.rentDistributions]) await db.update(table).set({ contract }).where(eq(table.contract, c.contract));
+  await db.update(t.collections).set({ contract, indexed: true }).where(eq(t.collections.slug, slug));
+  await db.execute(sql`set session_replication_role = origin`);
+  return c;
+}
+const c = await deploy(slug, contracts.art);
+await deploy(home, contracts.property);
 for (const table of [t.listings, t.offers]) await db.update(table).set({ marketplace: contracts.market }).where(eq(table.contract, contracts.art));
 
 // Token 1: five units held by the test wallet, with an offer on it.
@@ -48,6 +52,18 @@ await db
   .update(t.drops)
   .set({ name: "End-to-end drop", contract: contracts.art, tokenId: 1, dropsContract: contracts.drops, dropId: 4, priceMutez: 1_500_000, minted: 1, supply: 50, perWallet: 5, startsAt: new Date(Date.now() - 3_600_000) })
   .where(eq(t.drops.slug, drop.slug));
+
+// Three payouts of the property: to collect, to share out, and to close.
+const payout = { rentContract: contracts.rent, contract: contracts.property, tokenId: 1, snapshotLevel: 900, deadline: new Date(Date.now() + 300 * 86_400_000), openedAt: new Date(), xtzUsd: 0.5 };
+await db.insert(t.rentDistributions).values([
+  { ...payout, id: 1, period: "Q3 2026", totalMutez: 12_500_000, status: "final" },
+  { ...payout, id: 2, period: "Q4 2026", totalMutez: 3_000_000, status: "open" },
+  { ...payout, id: 3, period: "Extra", totalMutez: 1_000_000, status: "open" },
+]);
+await db.insert(t.rentShares).values([
+  { rentContract: contracts.rent, distributionId: 1, holder: wallet, amountMutez: 12_500_000 },
+  { rentContract: contracts.rent, distributionId: 3, holder: wallet, amountMutez: 1_000_000 },
+]);
 
 // The site waits for the indexer to reach an operation's block.
 await db.insert(t.indexerState).values({ name: "main", level: 2_000_000_000 });

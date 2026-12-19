@@ -19,7 +19,7 @@ const KINDS: { id: Kind; icon: React.ElementType; title: string; body: string; c
   { id: "game", icon: Gamepad2, title: "Game asset", body: "Skins, boards, passes and other items that Liquen Arena reads from the holder's wallet.", color: "var(--violet)" },
   { id: "estate", icon: Building2, title: "Property interest", body: "Tokenize a property through its SPV with transfer rules that require KYC. Issuers are onboarded with TERRACITY.", color: "var(--sand)" },
 ];
-const STEPS = ["Type", "Media", "Details", "Mint"];
+const STEPS = ["Type", "Media", "Details", "Review"];
 const STYLE_FOR: Record<Kind, ArtStyle[]> = { art: ["strata", "bauhaus", "solar", "flow"], game: ["dice", "board", "chess", "pass"], estate: ["house", "tower", "lofts", "mixed"] };
 const PALETTES = [
   ["#0E1B2C", "#FF6B3D", "#F4C98B", "#3FD9A0", "#9C8CFF", "#F3F0EA"],
@@ -77,7 +77,7 @@ function Create() {
   const palette = PALETTES[(styleIdx + (kind === "game" ? 2 : kind === "estate" ? 3 : 0)) % PALETTES.length];
   const preview = file ? <img src={file} alt="Upload preview" className="w-full h-full object-cover" /> : <Artwork style={style} seed={seed} palette={palette} className="w-full h-full" />;
   const storageBurn = 0.06 + editions * 0.0004 + traits.filter((t) => t.type).length * 0.002;
-  const canNext = step === 0 || (step === 1) || (step === 2 && name.trim().length > 1 && (kind !== "estate" || (estate.address && estate.valuation && estate.units)));
+  const canNext = step === 0 || (step === 1) || (step === 2 && name.trim().length > 1 && (kind !== "estate" || (estate.address.trim().length > 1 && estate.spv.trim().length > 1 && +estate.valuation >= 10_000 && +estate.units > 0)));
 
   const choose = (f: File | null | undefined) => {
     if (!f) return;
@@ -106,6 +106,7 @@ function Create() {
   };
 
   const mint = async () => {
+    if (kind === "estate") return apply();
     if (!real) return saveDraft();
     setPhase("busy");
     try {
@@ -145,6 +146,18 @@ function Create() {
   // Connecting a wallet first delays the call; it must then see the wallet.
   const latestMint = useRef(mint);
   latestMint.current = mint;
+
+  const apply = async () => {
+    setPhase("busy");
+    try {
+      if (!store.wallet!.signedIn && !(await store.signIn())) return setPhase("idle");
+      await api.apply({ name: name.trim(), description: desc.trim(), address: estate.address.trim(), spv: estate.spv.trim(), valuationUsd: +estate.valuation, units: +estate.units, yieldPct: +estate.yieldPct || 0 });
+      setPhase("done");
+    } catch (err) {
+      store.toast({ title: "Not sent", body: err instanceof Error ? err.message : undefined, tone: "warn" });
+      setPhase("idle");
+    }
+  };
 
   const saveDraft = () => {
     setPhase("busy");
@@ -331,10 +344,10 @@ function Create() {
               {phase === "done" ? (
                 <div className="text-center py-6">
                   <CheckCircle2 className="w-12 h-12 text-mint mx-auto" />
-                  <div className="display text-3xl font-bold mt-4">{minted ? "Minted" : "Draft saved"}</div>
-                  <p className="text-muted mt-2">{minted ? `${name} is on Tezos, and its picture and metadata are on IPFS.` : `${name} is a draft in this browser. It has not been sent to Tezos.`}</p>
+                  <div className="display text-3xl font-bold mt-4">{kind === "estate" ? "Application sent" : minted ? "Minted" : "Draft saved"}</div>
+                  <p className="text-muted mt-2">{kind === "estate" ? `Our team will look at ${name} and contact you. You get a notification when there is an answer.` : minted ? `${name} is on Tezos, and its picture and metadata are on IPFS.` : `${name} is a draft in this browser. It has not been sent to Tezos.`}</p>
                   <div className="mt-6 flex justify-center gap-2">
-                    <Link href="/profile" className="btn btn-primary">View in profile</Link>
+                    {kind === "estate" ? <Link href="/settings" className="btn btn-primary">See its status</Link> : <Link href="/profile" className="btn btn-primary">View in profile</Link>}
                     <button
                       className="btn btn-ghost"
                       onClick={() => {
@@ -363,13 +376,14 @@ function Create() {
                       kind === "estate" ? ["Units", Number(estate.units || 0).toLocaleString()] : ["Editions", String(editions)],
                       ["Creator earnings", `${royalty}%`],
                       ...(kind !== "estate" && editions > 1 ? [["Minted to you now", String(mintNow ?? editions)]] : []),
-                      ["Storage", real ? "Picture and TZIP-21 metadata on IPFS" : "Draft, in this browser"],
+                      ...(kind === "estate" ? [["Address", estate.address], ["SPV", estate.spv], ["Valuation", `$${(+estate.valuation).toLocaleString("en-US")}`]] : [["Storage", real ? "Picture and TZIP-21 metadata on IPFS" : "Draft, in this browser"]]),
                     ].map(([k, v]) => (
                       <div key={k} className="flex justify-between gap-4">
                         <span className="text-muted">{k}</span>
                         <span className="text-right truncate">{v}</span>
                       </div>
                     ))}
+                    {kind !== "estate" && <>
                     <div className="h-px bg-line my-2" />
                     <div className="flex justify-between">
                       <span className="text-muted">Storage burn (est.)</span>
@@ -379,10 +393,12 @@ function Create() {
                       <span className="text-muted">Network fee (est.)</span>
                       <Tez v={0.0042} compact={false} />
                     </div>
+                    </>}
                   </div>
                   {!real && kind !== "estate" && (
                     <p className="mt-5 rounded-xl bg-card-2 p-3 text-[13px] text-muted">Minting is not open on this site yet: {studio ? "IPFS storage is not set up" : "the studio contract is not deployed"}. You can keep a draft.</p>
                   )}
+                  {kind === "estate" && <p className="mt-5 rounded-xl bg-card-2 p-3 text-[13px] text-muted">Nothing is minted now. Our team checks the SPV and the valuation first, and then sets up the property token with you.</p>}
                   {real && (
                     <label className="mt-5 flex items-start gap-2.5 text-[13px] text-muted cursor-pointer">
                       <input type="checkbox" className="mt-0.5 accent-[var(--brand)]" checked={mine} onChange={(e) => setMine(e.target.checked)} />
@@ -397,8 +413,10 @@ function Create() {
                   <button className="btn btn-primary w-full h-12 mt-6 text-[15px]" disabled={phase === "busy" || (real && !mine)} onClick={() => store.requireWallet(() => latestMint.current())}>
                     {phase === "busy" ? (
                       <>
-                        <Loader2 className="w-4 h-4 spin" /> {tx.label ?? (working || "Saving…")}
+                        <Loader2 className="w-4 h-4 spin" /> {tx.label ?? (working || (kind === "estate" ? "Sending…" : "Saving…"))}
                       </>
+                    ) : kind === "estate" ? (
+                      "Send application"
                     ) : real ? (
                       "Mint"
                     ) : (

@@ -31,6 +31,8 @@ export const CATEGORY_META: Record<Category, { label: string; short: string; blu
 
 export interface EstateInfo {
   location: string;
+  /** Where it is on a map. */
+  at?: { lat: number; lng: number };
   type: string;
   valuationUsd: number;
   targetYield: number;

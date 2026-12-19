@@ -40,6 +40,11 @@ const CASES: [contract: string, call: calls.Call, expected: string | null][] = [
   ["collection", calls.setMinter(KT, KT, true), null],
   ["collection", calls.transfer(KT, { from: ME, to: ME, tokenId: 0, amount: 1 }), "FA2_TOKEN_UNDEFINED"],
   ["rent", calls.claimRent(KT, ME, [1, 2]), "NO_DISTRIBUTION"],
+  ["rent", calls.openRent(KT, { fa2: KT, tokenId: 0, period: "Q4 2026", level: 1, deadline: new Date(Date.now() + 400 * 86_400_000), mutez: 5_000_000 }), "NOT_OPERATOR"],
+  ["rent", calls.allocateRent(KT, 1, [{ holder: ME, mutez: 5 }]), "NOT_OPERATOR"],
+  ["rent", calls.finalizeRent(KT, 1), "NOT_OPERATOR"],
+  ["rent", calls.cancelRent(KT, 1), "NOT_OPERATOR"],
+  ["registry", calls.setInvestors(KT, [{ address: ME, tier: 1, expiry: soon.toISOString() }, { address: ME, tier: 0, expiry: null }]), "NOT_OPERATOR"],
 ];
 
 async function main() {

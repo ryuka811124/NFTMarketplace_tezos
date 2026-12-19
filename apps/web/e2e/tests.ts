@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
-import { CONTRACTS, ON_CHAIN } from "./fixture";
+import { CONTRACTS, HOLDERS, ON_CHAIN } from "./fixture";
 
 export interface Run {
   page: Page;
@@ -216,10 +216,10 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     await r.page.getByLabel("Alert price in tez").fill("9999999");
     await r.page.getByRole("button", { name: "Set alert" }).click();
     await r.page.getByText("Alert set").waitFor();
-    await r.page.getByRole("button", { name: "Notifications, 1 unread" }).waitFor({ timeout: 45_000 }); // over the live stream
-    await r.page.getByRole("button", { name: "Notifications, 1 unread" }).click();
+    await r.page.getByRole("button", { name: "Notifications, 2 unread" }).waitFor({ timeout: 45_000 }); // over the live stream; the other is about rent
+    await r.page.getByRole("button", { name: "Notifications, 2 unread" }).click();
     await r.page.getByRole("button", { name: /floor is/ }).click();
-    await r.page.getByRole("button", { name: "Notifications", exact: true }).waitFor();
+    await r.page.getByRole("button", { name: "Notifications, 1 unread" }).waitFor();
 
     await r.page.goto(`${r.base}/drops`);
     await r.page.getByRole("button", { name: "Remind me" }).first().click();
@@ -244,6 +244,111 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     assert.match(file.suggestedFilename(), /^terrastra-tz.+\.csv$/);
     const shown = await (await fetch(`${r.api}/v1/accounts/${r.wallet}/portfolio`)).json();
     assert.equal(shown.positions.find((p: { tokenId: number }) => p.tokenId === 1).cost, 10);
+  },
+
+  "a property's figures, documents and place on the map": async (r) => {
+    await connect(r, "/explore?cat=estate");
+    await r.page.getByRole("button", { name: "map", exact: true }).click();
+    await r.page.getByRole("button", { name: "Zoom in" }).waitFor();
+    await r.page.getByRole("link", { name: /Azure Cove Villas, / }).hover();
+    await r.snap("property-map");
+    await r.page.getByRole("link", { name: /Azure Cove Villas, / }).click();
+    await r.page.getByText("Value of the whole property").waitFor();
+
+    // This wallet is an admin, so it may act as the issuer.
+    const pdf = Buffer.from("%PDF-1.4 the rent roll");
+    await r.page.getByLabel(/^File/).setInputFiles({ name: "Rent roll 2026.pdf", mimeType: "application/pdf", buffer: pdf });
+    await r.page.getByLabel("Who may open it").selectOption("holders");
+    await r.page.getByRole("button", { name: "Add document" }).click();
+    const [file] = await Promise.all([r.page.waitForEvent("download"), r.page.getByRole("button", { name: "Open Rent roll 2026" }).click()]);
+    assert.equal(file.suggestedFilename(), "Rent roll 2026.pdf");
+    const stream = await file.createReadStream();
+    const got: Buffer[] = [];
+    for await (const x of stream) got.push(x as Buffer);
+    assert.deepEqual(Buffer.concat(got), pdf);
+
+    await r.page.getByLabel("Appraised value ($)").fill("9000000");
+    await r.page.getByLabel("Source").fill("Test Appraisers");
+    await r.page.getByRole("button", { name: "Save figures" }).click();
+    await r.page.getByText("Figures saved").waitFor();
+    await r.page.getByText(/, Test Appraisers$/).waitFor();
+    const chart = r.page.getByRole("img", { name: /^Appraised value and/ });
+    await chart.scrollIntoViewIfNeeded();
+    await chart.hover();
+    await r.snap("property-tab");
+
+    // Someone who is not signed in sees the document, and cannot open it.
+    await r.page.context().clearCookies();
+    const list = await (await fetch(`${r.api}/v1/collections/azure-cove/documents`)).json();
+    assert.equal(list.documents[0].open, false);
+    assert.equal((await fetch(`${r.api}/v1/documents/${list.documents[0].id}/link`, { method: "POST" })).status, 403);
+  },
+
+  "ask for an investor check, and approve it": async (r) => {
+    await connect(r, "/settings");
+    await r.page.getByRole("button", { name: "Check my status" }).click();
+    await r.page.getByRole("button", { name: "Start verification" }).click();
+    await r.page.getByText("Your check is open").waitFor();
+    await r.snap("investor-check");
+    await r.page.goto(`${r.base}/admin`);
+    await r.page.getByRole("button", { name: "Investors" }).click();
+    await r.page.getByLabel("What you checked").fill("Passport and letter from the bank");
+    await r.page.getByRole("button", { name: "Approve" }).click();
+    await r.page.getByRole("button", { name: "Add to the registry" }).click();
+    await confirmed(r.page);
+    const [op] = await sent(r.page);
+    assert.deepEqual(steps(op), [`set_status@${CONTRACTS.registry}:0`]);
+    assert.match(JSON.stringify(op[0].parameter.value), new RegExp(r.wallet));
+    await r.snap("admin-investors");
+  },
+
+  "apply with a property, and accept it": async (r) => {
+    await connect(r, "/create?type=estate");
+    await r.page.getByRole("button", { name: "Continue" }).click();
+    await r.page.getByRole("button", { name: "Continue" }).click();
+    await r.page.getByPlaceholder("e.g. Riverside Commons").fill("Riverside Commons");
+    await r.page.getByLabel("Property address").fill("Austin, Texas");
+    await r.page.getByLabel("SPV legal name").fill("Riverside SPV LLC");
+    await r.page.getByLabel("Valuation (USD)").fill("4200000");
+    await r.page.getByLabel("Units to issue").fill("42000");
+    await r.page.getByRole("button", { name: "Continue" }).click();
+    await r.snap("property-review");
+    await r.page.getByRole("button", { name: "Send application" }).click();
+    await r.page.getByText("Application sent").waitFor();
+    await r.page.goto(`${r.base}/admin`);
+    await r.page.getByText("Riverside SPV LLC").waitFor();
+    await r.snap("admin-application");
+    await r.page.getByRole("button", { name: "Accept" }).click();
+    await r.page.getByText("Nothing is waiting").waitFor();
+  },
+
+  "rent: pay in, share out, close and collect": async (r) => {
+    await connect(r, "/admin");
+    await r.page.getByRole("button", { name: "Rent", exact: true }).click();
+    await r.page.getByLabel("Token number").fill("1");
+    await r.page.getByLabel("Period").fill("Q1 2027");
+    await r.page.getByLabel("Total in tez").fill("10");
+    await r.page.getByLabel("Holders at block").fill("950");
+    await r.page.getByRole("button", { name: "Work out the shares" }).click();
+    await r.page.getByText(/^2 holders with 4/).waitFor();
+    await r.snap("admin-rent");
+    await r.page.getByRole("button", { name: "Pay it in" }).click();
+    await confirmed(r.page);
+    const card = (period: string) => r.page.locator(".panel", { hasText: `, ${period}` }).last();
+    await card("Q4 2026").getByRole("button", { name: "Set the shares" }).click();
+    await r.page.getByText("Shares set").waitFor({ timeout: 60_000 });
+    await card("Extra").getByRole("button", { name: "Close it" }).click();
+    await r.page.getByText("Holders can collect now").waitFor({ timeout: 60_000 });
+    const ops = await sent(r.page);
+    assert.deepEqual(ops.map((o) => steps(o)[0]), [`open@${CONTRACTS.rent}:10000000`, `allocate@${CONTRACTS.rent}:0`, `finalize@${CONTRACTS.rent}:0`]);
+    const shares = JSON.stringify(ops[1][0].parameter.value);
+    for (const [holder, mutez] of [[HOLDERS[0][0], "2250000"], [HOLDERS[1][0], "750000"]]) assert.ok(shares.includes(holder) && shares.includes(mutez), shares);
+
+    await r.page.goto(`${r.base}/profile`);
+    await r.page.getByRole("button", { name: "portfolio" }).click();
+    await r.page.getByRole("button", { name: "Collect", exact: true }).click();
+    await confirmed(r.page);
+    assert.deepEqual(steps((await sent(r.page))[0]), [`claim@${CONTRACTS.rent}:0`]);
   },
 
   "report an item, hide it, and show it again": async (r) => {

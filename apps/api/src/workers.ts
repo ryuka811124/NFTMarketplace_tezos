@@ -8,6 +8,7 @@ import { indexOnce, refreshStats } from "./indexer/indexer";
 import { dropOldJobs, runJobs } from "./jobs";
 import { jobHandlers, pollTelegram } from "./notify/channels";
 import { checkAlerts, processFeed } from "./notify/feed";
+import { registryJob, remindInvestors } from "./kyc";
 import { refreshSanctions } from "./moderation";
 import { openSecrets } from "./secret";
 import { findWashTrades, learnWallets } from "./wash";
@@ -76,7 +77,7 @@ export async function ensureStudios(db: Db, config: Config) {
 /** Everything that runs on a schedule. Returns a function that stops it. */
 export function startWorkers(db: Db, config: Config, log: Log) {
   const library = mediaLibrary(db, openBlobs(config), openPinner(config), config);
-  const handlers = jobHandlers(db, config, openSecrets(config));
+  const handlers = { ...jobHandlers(db, config, openSecrets(config)), registry: registryJob(db, config) };
   const stops = [
     startIndexer(db, config, log),
     loop("feed", 3_000, () => processFeed(db), log),
@@ -84,6 +85,7 @@ export function startWorkers(db: Db, config: Config, log: Log) {
     loop("jobs", 2_000, () => runJobs(db, handlers), log),
     loop("old jobs", 3_600_000, () => dropOldJobs(db), log),
     ...(config.TELEGRAM_BOT_TOKEN ? [loop("telegram", 1_000, () => pollTelegram(db, config), log)] : []),
+    loop("investors", 6 * 3_600_000, () => remindInvestors(db), log),
     loop("wallets", 60_000, () => learnWallets(db, config.tzktUrl), log),
     loop("wash trades", 60_000, () => findWashTrades(db), log),
     ...(config.SANCTIONS_URLS.length ? [loop("sanctions", 24 * 3_600_000, async () => log(`sanctions lists name ${await refreshSanctions(db, config.SANCTIONS_URLS)} Tezos addresses`), log)] : []),

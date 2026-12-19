@@ -5,11 +5,13 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Info, Loader2, ShieldCheck, ShoppingBag, Trash2, X } from "lucide-react";
 import Artwork from "./Artwork";
 import { Modal, Tez, Usd } from "./ui";
+import { api, type Investor, type MyKyc } from "@/lib/api";
 import { useCatalog, useItems } from "@/lib/catalog";
 import type { Collection, Item } from "@/lib/data";
 import { buy } from "@/lib/calls";
 import { useStore } from "@/lib/store";
 import { explorerUrl } from "@/lib/tx";
+import { useApi } from "@/lib/use-api";
 import { useTx } from "@/lib/use-tx";
 
 interface Line {
@@ -31,7 +33,66 @@ function useLines(keys: string[]): { lines: Line[]; loading: boolean } {
 /* ----------------------------------------------------------------- KYC -- */
 const KYC_STEPS = ["Identity check", "Accreditation and jurisdiction", "Add address to the FA2 transfer allowlist"];
 
+/** Keeps what the browser knows of the investor check up to date, and shows the dialog. */
 export function KycModal() {
+  const s = useStore();
+  const { registry } = useCatalog().config.contracts;
+  const investor = useApi<Investor>(registry && s.wallet ? `/v1/accounts/${s.wallet.address}/investor` : null, { every: 60_000 }).data;
+  const { verified, setVerified } = s;
+  useEffect(() => {
+    if (investor && investor.verified !== verified) setVerified(investor.verified);
+  }, [investor, verified, setVerified]);
+  return registry ? <RealKyc /> : <DemoKyc />;
+}
+
+function RealKyc() {
+  const s = useStore();
+  const signedIn = !!s.wallet?.signedIn;
+  const { data, refresh } = useApi<MyKyc>(s.kycOpen && signedIn ? "/v1/me/kyc" : null, { ttl: 0, every: 15_000 });
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setBusy(true);
+    try {
+      const { url } = await api.kycStart();
+      if (url) return window.location.assign(url);
+      refresh();
+    } catch (err) {
+      s.toast({ title: "Not started", body: err instanceof Error ? err.message : undefined, tone: "warn" });
+    }
+    setBusy(false);
+  };
+  const { check, investor, provider } = data ?? {};
+  const until = investor?.expiresAt && new Date(investor.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const status = !signedIn || !data ? null
+    : investor!.verified ? { tone: "ok", title: "You are verified", body: until ? `Your address can hold property units until ${until}.` : "Your address can hold property units." }
+    : check?.status === "pending" ? { tone: "wait", title: "Your check is open", body: provider === "persona" ? "Finish it with the identity service. If you did already, the answer comes here by itself." : "Our team will contact you and decide. You get a notification." }
+    : check?.status === "approved" && !check.registered && !investor!.expiresAt ? { tone: "wait", title: "You passed", body: "Your address is being added to the registry on Tezos. This can take some minutes." }
+    : check?.status === "rejected" ? { tone: "no", title: "You did not pass the last check", body: "You can ask for a new one." }
+    : check ? { tone: "no", title: "Your check is no longer valid", body: "Ask for a new one to hold property units." }
+    : null;
+  const canStart = !status || status.tone === "no" || (check?.status === "pending" && provider === "persona");
+  return (
+    <Modal open={s.kycOpen} onClose={() => s.setKycOpen(false)} title="Verify to hold property interests">
+      <p className="text-sm text-muted -mt-1 mb-5">
+        Property units can only be held by addresses that passed an investor check. The check is done once per address and has to be renewed when it runs out.
+      </p>
+      {status && (
+        <div role="status" className="rounded-xl bg-card-2 p-4 mb-1 flex gap-3">
+          {status.tone === "ok" ? <ShieldCheck className="w-5 h-5 text-mint shrink-0" /> : status.tone === "wait" ? <Info className="w-5 h-5 text-brand shrink-0" /> : <AlertTriangle className="w-5 h-5 text-rose shrink-0" />}
+          <div><div className="font-semibold text-sm">{status.title}</div><div className="text-[13px] text-muted mt-0.5">{status.body}</div></div>
+        </div>
+      )}
+      {canStart ? (
+        <button className="btn btn-primary w-full mt-4" disabled={busy || (signedIn && !data)} onClick={() => s.requireSignIn(start)}>{busy ? "Opening…" : check?.status === "pending" ? "Continue the check" : "Start verification"}</button>
+      ) : (
+        <button className="btn btn-primary w-full mt-4" onClick={() => s.setKycOpen(false)}>Close</button>
+      )}
+      <p className="text-[11px] text-dim mt-3">{provider === "persona" ? "Persona checks your identity documents. " : ""}Terrastra keeps the result, not your documents. Only your address, a level and an end date are written to the chain.</p>
+    </Modal>
+  );
+}
+
+function DemoKyc() {
   const s = useStore();
   const [step, setStep] = useState(-1);
   useEffect(() => {
@@ -77,7 +138,7 @@ export function KycModal() {
           {step >= 0 ? "Verifying…" : "Start verification"}
         </button>
       )}
-      <p className="text-[11px] text-dim mt-3">In production this is handled by a regulated KYC provider. Personal data stays off-chain, and only an allowlist flag is written to the chain.</p>
+      <p className="text-[11px] text-dim mt-3">This site has no investor registry set up, so this check is a demonstration. Nobody is checked, and nothing is written to the chain.</p>
     </Modal>
   );
 }
@@ -176,7 +237,7 @@ export function CheckoutModal() {
   // Real editions are priced per unit; a demo lot is one price for the lot.
   const units = (l: Line) => (isReal(l, market) ? Math.min(amounts[l.it.key] ?? 1, l.it.listing!.amount) : 1);
   const subtotal = lines.reduce((a, l) => a + l.it.price! * units(l), 0);
-  const needsKyc = demo.some((l) => l.c.category === "estate") && !s.verified;
+  const needsKyc = lines.some((l) => l.c.category === "estate") && !s.verified;
   const royalties = lines.reduce((a, l) => a + l.it.price! * units(l) * (l.c.royalty / 100), 0);
   const short = real.length > 0 && (s.wallet?.balance ?? 0) < real.reduce((a, l) => a + l.it.price! * units(l), 0);
 

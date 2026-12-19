@@ -308,6 +308,90 @@ export const xtzUsdRates = pgTable("xtz_usd_rates", {
   usd: doublePrecision("usd").notNull(),
 });
 
+/**
+ * What an issuer reports about a property: appraisals, occupancy, the next
+ * payout, and prices of the neighbourhood. The newest row with a value counts.
+ */
+export const propertyUpdates = pgTable(
+  "property_updates",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    slug: text("slug").notNull().references(() => collections.slug, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    valuationUsd: doublePrecision("valuation_usd"),
+    occupancyPct: doublePrecision("occupancy_pct"),
+    nextPayout: date("next_payout", { mode: "string" }),
+    /** Around the property: rent for a square metre each month, and empty homes. */
+    areaRentUsd: doublePrecision("area_rent_usd"),
+    areaVacancyPct: doublePrecision("area_vacancy_pct"),
+    /** Who says so: the appraiser, or the source of the market figures. */
+    source: text("source").notNull(),
+    by: text("by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("property_updates_slug_idx").on(t.slug, t.day)],
+);
+
+export const DOCUMENT_KINDS = ["agreement", "appraisal", "title", "lease", "insurance", "report", "other"] as const;
+
+/** Files of a property's data room. Stored encrypted, outside IPFS. */
+export const documents = pgTable(
+  "documents",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    slug: text("slug").notNull().references(() => collections.slug, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    kind: text("kind").$type<(typeof DOCUMENT_KINDS)[number]>().notNull(),
+    /** Who may open it: everyone, verified investors, or holders of units. */
+    access: text("access").$type<"public" | "verified" | "holders">().notNull(),
+    mime: text("mime").notNull(),
+    bytes: integer("bytes").notNull(),
+    /** Of the original file, to compare with the hash in the property contract. */
+    sha256: text("sha256").notNull(),
+    blob: text("blob").notNull(),
+    by: text("by").notNull(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("documents_slug_idx").on(t.slug)],
+);
+
+/** Who opened which document, and when. */
+export const documentReads = pgTable(
+  "document_reads",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    documentId: bigint("document_id", { mode: "number" }).notNull().references(() => documents.id, { onDelete: "cascade" }),
+    /** Null for a visitor who is not signed in, on a public document. */
+    address: text("address"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("document_reads_idx").on(t.documentId, t.id)],
+);
+
+/**
+ * Identity checks. Only the outcome is kept: names and papers stay with the
+ * provider. The flag that counts is the one in the on-chain registry.
+ */
+export const kycChecks = pgTable(
+  "kyc_checks",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    address: text("address").notNull(),
+    provider: text("provider").$type<"persona" | "manual">().notNull(),
+    /** The provider's number for this check. */
+    reference: text("reference").unique(),
+    status: text("status").$type<"pending" | "approved" | "rejected">().notNull().default("pending"),
+    tier: integer("tier").notNull().default(1),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /** The operation that wrote it to the registry. */
+    opHash: text("op_hash"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("kyc_checks_address_idx").on(t.address, t.id), uniqueIndex("kyc_checks_pending_idx").on(t.address).where(sql`status = 'pending'`)],
+);
+
 /* --------------------------------------------------- Accounts and sign-in */
 
 /** One-time sign-in challenges. A nonce is used once and expires quickly. */
@@ -388,12 +472,12 @@ export interface CaseTarget {
   address?: string;
 }
 
-/** Work for our team: reports, and requests for a verified badge. */
+/** Work for our team: reports, requests for a verified badge, and properties to issue. */
 export const cases = pgTable(
   "cases",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
-    kind: text("kind").$type<"report" | "verify">().notNull(),
+    kind: text("kind").$type<"report" | "verify" | "issuer">().notNull(),
     openedBy: text("opened_by").notNull(),
     target: jsonb("target").$type<CaseTarget>().notNull(),
     /** The target in one string, so that nobody opens the same case twice. */
@@ -401,6 +485,8 @@ export const cases = pgTable(
     reason: text("reason").notNull(),
     details: text("details").notNull().default(""),
     links: jsonb("links").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** What an applicant filled in. */
+    data: jsonb("data").$type<Record<string, string | number>>(),
     status: text("status").$type<"open" | "upheld" | "rejected">().notNull().default("open"),
     note: text("note"),
     closedBy: text("closed_by"),
