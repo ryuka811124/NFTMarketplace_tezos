@@ -1,0 +1,1 @@
+ALTER TABLE "activity" ADD COLUMN "amount" integer DEFAULT 1 NOT NULL;
