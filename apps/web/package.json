@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@ecadlabs/beacon-types": "^4.9.0-ecad",
+    "@sentry/browser": "^11.28.0",
+    "@sentry/node": "^11.28.0",
     "@taquito/beacon-wallet": "^25.2.0",
     "@taquito/michelson-encoder": "^25.2.0",
     "@taquito/taquito": "^25.2.0",

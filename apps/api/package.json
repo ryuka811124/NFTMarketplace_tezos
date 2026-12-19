@@ -24,6 +24,8 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/websocket": "^11.3.8",
+    "@prometheus-io/client": "^0.16.1",
+    "@sentry/node": "^11.28.0",
     "@taquito/signer": "^25.2.0",
     "@taquito/taquito": "^25.2.0",
     "@taquito/utils": "^25.2.0",

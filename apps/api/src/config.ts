@@ -62,6 +62,10 @@ const Env = z.object({
   RATE_LIMIT: z.coerce.number().int().positive().default(300),
   /** Shared with the web server, whose pages are read for every visitor: it is not limited. */
   WEB_SERVER_KEY: z.string().min(16).optional().or(z.literal("").transform(() => undefined)),
+  /** Opens /metrics to a Prometheus server that sends it as a bearer token. Without it, /metrics is closed. */
+  METRICS_TOKEN: z.string().min(16).optional().or(z.literal("").transform(() => undefined)),
+  /** Where the separate worker (npm run indexer) answers /ready and /metrics. Without it, it opens no port. */
+  WORKER_PORT: z.string().optional().transform((v) => (v ? Number(v) : undefined)).pipe(z.number().int().positive().optional()),
   /** Wallets that may open /admin: verify, hide, ban. */
   ADMIN_ADDRESSES: z
     .string()

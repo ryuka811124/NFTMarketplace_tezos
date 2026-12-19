@@ -1,12 +1,14 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
 import { COLLECTIONS, fakeAddr } from "../src/demo/catalogue";
 import {
   activity, allowlist, collections, collectionStats, drops, holdings, indexerState, listings, offers, rentDistributions, rentShares, tokens,
 } from "../src/db/schema";
 import { indexOnce, refreshStats } from "../src/indexer/indexer";
-import type { Tzkt, TzktEvent, TzktToken, TzktTransfer } from "../src/indexer/tzkt";
+import { tzktClient, type Tzkt, type TzktEvent, type TzktToken, type TzktTransfer } from "../src/indexer/tzkt";
 import { testApp } from "./helpers";
 
 const FA2 = fakeAddr(1, "KT1");
@@ -254,4 +256,18 @@ describe("chain indexer", () => {
     const sales = await db().select().from(activity).where(and(eq(activity.contract, FA2), eq(activity.opHash, "oo50")));
     assert.deepEqual(sales.map((s) => s.kind), ["sale"]);
   });
+});
+
+test("a contract nobody used has no first activity, but an outage is an error", async () => {
+  const server = createServer((req, res) => {
+    if (req.url!.includes("KT1none")) res.writeHead(204).end();
+    else if (req.url!.includes("KT1used")) res.end("812");
+    else res.writeHead(503).end();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const tzkt = tzktClient(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, { retries: 0 });
+  assert.equal(await tzkt.firstActivity("KT1none"), null);
+  assert.equal(await tzkt.firstActivity("KT1used"), 812);
+  await assert.rejects(tzkt.firstActivity("KT1down"), /503/);
+  server.close();
 });

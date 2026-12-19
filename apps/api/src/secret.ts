@@ -1,6 +1,6 @@
 // One secret (APP_SECRET), from which a separate key is derived for each use.
 
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Config } from "./config";
@@ -16,6 +16,12 @@ export interface Secrets {
   sign(purpose: Purpose, text: string): string;
   verify(purpose: Purpose, text: string, signature: string): boolean;
 }
+
+/** Compare without telling, by the time it takes, how much was right. */
+export const sameText = (a: string, b: string) => {
+  const [x, y] = [a, b].map((s) => createHash("sha256").update(s).digest());
+  return timingSafeEqual(x, y);
+};
 
 export function secretsFrom(master: string): Secrets {
   if (master.length < 32) throw new Error("APP_SECRET must have at least 32 characters. Make one with: openssl rand -base64 32");

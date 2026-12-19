@@ -4,6 +4,8 @@ import { CONTRACTS, HOLDERS, ON_CHAIN } from "./fixture";
 
 export interface Run {
   page: Page;
+  /** Faults seen on the page so far. Any left at the end fail the test. */
+  errors: string[];
   base: string;
   api: string;
   wallet: string;
@@ -48,6 +50,28 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
       await page.locator("main h1, main h2").first().waitFor();
     }
     assert.equal((await page.goto(`${base}/item/nope/1`))?.status(), 404);
+  },
+
+  "a script written into the page does not run, and the site cannot be framed": async ({ page, base, errors }) => {
+    const res = await page.goto(base);
+    const csp = res!.headers()["content-security-policy"];
+    assert.match(csp, /script-src 'self' 'nonce-[^']+' 'strict-dynamic';/);
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.notEqual((await page.goto(base))!.headers()["content-security-policy"], csp, "a fresh nonce every time");
+    const ran = await page.evaluate(async () => {
+      const box = document.createElement("div");
+      box.innerHTML = `<img src="data:nothing" onerror="window.injected=1">`;
+      document.body.append(box);
+      const s = document.createElement("a");
+      s.setAttribute("href", "javascript:window.injected=2");
+      document.body.append(s);
+      s.click();
+      await new Promise((r) => setTimeout(r, 500));
+      return (window as { injected?: number }).injected ?? 0;
+    });
+    assert.equal(ran, 0);
+    assert.equal(errors.length, 2, errors.join("\n"));
+    errors.length = 0;
   },
 
   "buy units of a listing": async (r) => {
@@ -282,6 +306,17 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     const list = await (await fetch(`${r.api}/v1/collections/azure-cove/documents`)).json();
     assert.equal(list.documents[0].open, false);
     assert.equal((await fetch(`${r.api}/v1/documents/${list.documents[0].id}/link`, { method: "POST" })).status, 403);
+  },
+
+  "a property unit cannot be bought without an investor check": async (r) => {
+    await connect(r, "/item/azure-cove/100");
+    await r.page.getByText("Holding this lot requires investor verification.").waitFor();
+    await r.page.getByRole("button", { name: /^buy now/i }).first().click();
+    await r.page.getByText(/only verified investors can hold them/).waitFor();
+    assert.equal(await r.page.getByRole("button", { name: "Confirm purchase" }).count(), 0);
+    await r.page.getByRole("button", { name: "Verify now" }).click();
+    await r.page.getByRole("button", { name: "Start verification" }).waitFor();
+    assert.deepEqual(await sent(r.page), []);
   },
 
   "ask for an investor check, and approve it": async (r) => {

@@ -55,12 +55,17 @@ export async function runJobs(db: Db, handlers: Handlers, limit = 20, now = new 
   return taken.length;
 }
 
-export async function queueStats(db: Db) {
-  const [row] = await db
-    .select({ waiting: sql<number>`count(*) filter (where ${jobs.failedAt} is null)::int`, failed: sql<number>`count(*) filter (where ${jobs.failedAt} is not null)::int` })
-    .from(jobs);
-  return row;
-}
+/** Jobs of each kind: waiting, due for over five minutes, and given up. */
+export const queueStats = (db: Db) =>
+  db
+    .select({
+      kind: jobs.kind,
+      waiting: sql<number>`count(*) filter (where ${jobs.failedAt} is null)::int`,
+      late: sql<number>`count(*) filter (where ${jobs.failedAt} is null and ${jobs.runAt} < now() - interval '5 minutes')::int`,
+      failed: sql<number>`count(*) filter (where ${jobs.failedAt} is not null)::int`,
+    })
+    .from(jobs)
+    .groupBy(jobs.kind);
 
 /** Forget failed jobs after two weeks. */
 export const dropOldJobs = (db: Db) => db.delete(jobs).where(and(sql`${jobs.failedAt} < now() - interval '14 days'`, sql`not ${isNull(jobs.failedAt)}`));

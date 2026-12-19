@@ -99,8 +99,10 @@ async function main() {
       page.setDefaultTimeout(15_000);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
+      // Nothing the site does itself may run into its own security policy.
+      page.on("console", (m) => void (m.text().includes("Content Security Policy") && errors.push(m.text())));
       try {
-        await test({ page, base, api, wallet, ipfs: node.files, snap: async (n) => void (shots && (await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {}), await page.screenshot({ path: join(shots, `${n}.png`), fullPage: true }))) });
+        await test({ page, errors, base, api, wallet, ipfs: node.files, snap: async (n) => void (shots && (await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {}), await page.screenshot({ path: join(shots, `${n}.png`), fullPage: true }))) });
         if (errors.length) throw new Error(`page errors: ${errors.join("; ").slice(0, 500)}`);
         if (shots) await page.screenshot({ path: join(shots, `${name.replace(/\W+/g, "-")}.png`), fullPage: true });
         console.log(`ok   ${name}`);

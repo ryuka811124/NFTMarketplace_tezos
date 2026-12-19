@@ -1,6 +1,10 @@
 "use client";
 
-export default function ErrorPage({ reset }: { error: Error; reset: () => void }) {
+import { useEffect } from "react";
+import { report } from "@/lib/report";
+
+export default function ErrorPage({ error, reset }: { error: Error; reset: () => void }) {
+  useEffect(() => report(error), [error]);
   return (
     <div className="mx-auto max-w-xl px-4 pt-24 text-center">
       <h1 className="display text-4xl font-bold">This page could not load</h1>

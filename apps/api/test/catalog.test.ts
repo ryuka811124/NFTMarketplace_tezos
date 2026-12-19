@@ -17,7 +17,7 @@ describe("catalogue API", () => {
   };
 
   test("health reports the engine", async () => {
-    assert.deepEqual((await get("/health")).body, { ok: true, db: "pglite" });
+    assert.deepEqual((await get("/health")).body, { ok: true, db: process.env.TEST_DATABASE_URL ? "postgres" : "pglite" });
   });
 
   test("collections match the front end's catalogue", async () => {

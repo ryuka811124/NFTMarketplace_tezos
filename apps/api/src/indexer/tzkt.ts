@@ -102,6 +102,8 @@ export function tzktClient(baseUrl: string, opts: { retries?: number; timeoutMs?
         const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: "application/json" } });
         if (res.status === 429 || res.status >= 500) throw new Error(`TzKT ${res.status} for ${url.pathname}`);
         if (!res.ok) throw Object.assign(new Error(`TzKT ${res.status} for ${url.pathname}`), { fatal: true });
+        // TzKT has nothing at that address.
+        if (res.status === 204) return null as T;
         return (await res.json()) as T;
       } catch (err) {
         if ((err as { fatal?: boolean }).fatal) throw err;
@@ -119,7 +121,8 @@ export function tzktClient(baseUrl: string, opts: { retries?: number; timeoutMs?
       return (await get<{ level: number }>("head", {})).level;
     },
     async firstActivity(contract) {
-      const c = await get<{ firstActivity?: number }>(`contracts/${contract}`, { select: "firstActivity" }).catch(() => null);
+      // An outage must not pass for "nothing happened yet": earlier blocks would be skipped for good.
+      const c = await get<{ firstActivity?: number } | null>(`contracts/${contract}`, { select: "firstActivity" });
       return typeof c === "number" ? c : (c?.firstActivity ?? null);
     },
     transfers: ({ contracts, fromLevel, toLevel, afterId, limit }) =>
