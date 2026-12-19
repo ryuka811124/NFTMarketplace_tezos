@@ -1,0 +1,20 @@
+import { buildApp } from "./app";
+import { loadConfig } from "./config";
+import { openDatabase } from "./db/client";
+import { isEmpty, seedDemo } from "./db/seed";
+
+const config = loadConfig();
+const database = await openDatabase({ url: config.DATABASE_URL, pgliteDir: config.PGLITE_DIR });
+await database.migrate();
+if (config.SEED_DEMO && (await isEmpty(database.db))) await seedDemo(database.db);
+
+const app = await buildApp({ config, database });
+const shutdown = async () => {
+  await app.close();
+  await database.close();
+  process.exit(0);
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
+
+await app.listen({ port: config.PORT, host: config.HOST });
