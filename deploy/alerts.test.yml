@@ -1,0 +1,62 @@
+# promtool test rules deploy/alerts.test.yml
+
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  # All is well: nothing fires.
+  - interval: 1m
+    input_series:
+      - { series: 'up{job="api"}', values: "1x90" }
+      - { series: 'terrastra_http_request_seconds_count{status="200"}', values: "0+600x90" }
+      - { series: 'terrastra_http_request_seconds_count{status="500"}', values: "0+1x90" }
+      - { series: 'terrastra_http_request_seconds_bucket{le="0.5"}', values: "0+600x90" }
+      - { series: 'terrastra_http_request_seconds_bucket{le="+Inf"}', values: "0+600x90" }
+      - { series: 'terrastra_indexer_lag_blocks{job="worker"}', values: "3x90" }
+      - { series: 'terrastra_indexer_updated_seconds{job="api"}', values: "0+60x90" }
+      - { series: 'terrastra_jobs{job="api",kind="email",state="failed"}', values: "40x90" }
+      - { series: 'terrastra_jobs{job="api",kind="email",state="late"}', values: "0x90" }
+    alert_rule_test:
+      - { eval_time: 80m, alertname: ServiceDown }
+      - { eval_time: 80m, alertname: ApiErrors }
+      - { eval_time: 80m, alertname: ApiSlow }
+      - { eval_time: 80m, alertname: IndexerBehind }
+      - { eval_time: 80m, alertname: IndexerStopped }
+      - { eval_time: 80m, alertname: JobsFailed }
+      - { eval_time: 80m, alertname: JobsLate }
+      - { eval_time: 80m, alertname: RegistryJobFailed }
+
+  # Everything breaks at minute 60. The API and the worker report the same jobs: they count once.
+  - interval: 1m
+    input_series:
+      - { series: 'up{job="worker"}', values: "1x60 0x60" }
+      - { series: 'terrastra_http_request_seconds_count{status="200"}', values: "0+90x120" }
+      - { series: 'terrastra_http_request_seconds_count{status="500"}', values: "0x60 0+10x60" }
+      - { series: 'terrastra_indexer_lag_blocks{job="worker"}', values: "1x60 25x60" }
+      - { series: 'terrastra_indexer_updated_seconds{job="api"}', values: "0+60x60 3600x60" }
+      - { series: 'terrastra_jobs{job="api",kind="webhook",state="failed"}', values: "2x60 12x60" }
+      - { series: 'terrastra_jobs{job="worker",kind="webhook",state="failed"}', values: "2x60 12x60" }
+      - { series: 'terrastra_jobs{job="api",kind="registry",state="failed"}', values: "0x60 1x60" }
+      - { series: 'terrastra_jobs{job="api",kind="email",state="late"}', values: "0x60 3x60" }
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: ServiceDown
+        exp_alerts: [{ exp_labels: { severity: critical, job: worker }, exp_annotations: { summary: "The worker does not answer" } }]
+      - eval_time: 80m
+        alertname: ApiErrors
+        exp_alerts: [{ exp_labels: { severity: critical }, exp_annotations: { summary: "10% of API requests fail" } }]
+      - eval_time: 80m
+        alertname: IndexerBehind
+        exp_alerts: [{ exp_labels: { severity: critical }, exp_annotations: { summary: "The indexer is 25 blocks behind Tezos: listings and owners on the site are old" } }]
+      - eval_time: 80m
+        alertname: IndexerStopped
+        exp_alerts: [{ exp_labels: { severity: critical }, exp_annotations: { summary: "No Tezos block was indexed for 20m 0s" } }]
+      - eval_time: 80m
+        alertname: JobsFailed
+        exp_alerts: [{ exp_labels: { severity: warning, kind: webhook }, exp_annotations: { summary: "10 webhook jobs were given up in the last hour" } }]
+      - eval_time: 80m
+        alertname: JobsLate
+        exp_alerts: [{ exp_labels: { severity: critical }, exp_annotations: { summary: "3 background jobs are overdue: is the worker running?" } }]
+      - eval_time: 80m
+        alertname: RegistryJobFailed
+        exp_alerts: [{ exp_labels: { severity: critical }, exp_annotations: { summary: "An approved investor was not written to the registry contract" } }]

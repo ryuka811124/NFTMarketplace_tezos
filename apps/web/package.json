@@ -6,11 +6,16 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "check:calls": "tsx scripts/check-calls.ts",
+    "test:e2e": "tsx e2e/run.ts"
   },
   "dependencies": {
     "@ecadlabs/beacon-types": "^4.9.0-ecad",
+    "@sentry/browser": "^11.28.0",
+    "@sentry/node": "^11.28.0",
     "@taquito/beacon-wallet": "^25.2.0",
+    "@taquito/michelson-encoder": "^25.2.0",
     "@taquito/taquito": "^25.2.0",
     "@terrastra/shared": "*",
     "lucide-react": "1.85.0",
@@ -20,8 +25,10 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
+    "@taquito/signer": "^25.2.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "playwright-core": "^1.66.1",
     "tailwindcss": "4.3.5"
   }
 }

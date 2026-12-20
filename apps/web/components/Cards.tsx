@@ -4,18 +4,20 @@ import Link from "next/link";
 import { Check, Gamepad2, Heart, Landmark, Plus, ShieldCheck } from "lucide-react";
 import Artwork from "./Artwork";
 import CollectionLogo from "./CollectionLogo";
-import { Avatar, CatBadge, Change, Sparkline, Tez, Verified } from "./ui";
-import { fmtNum, fmtUsd, getCollection, tezToUsd, type Collection, type Item } from "@/lib/data";
-import { useStore } from "@/lib/store";
+import { Avatar, CatBadge, Change, Sparkline, Tez, Usd, Verified } from "./ui";
+import { useCollection } from "@/lib/catalog";
+import { fmtNum, type Collection, type Item } from "@/lib/data";
+import { isMine, useStore } from "@/lib/store";
 
 export function ItemCard({ item: raw, dense = false, selectable = false }: { item: Item; dense?: boolean; selectable?: boolean }) {
   const store = useStore();
   const item = store.view(raw);
-  const c = getCollection(item.slug)!;
+  const c = useCollection(item.slug);
   const inCart = store.cart.includes(item.key);
-  const mine = store.owned.includes(item.key);
+  const mine = isMine(store, item);
   const liked = store.liked.includes(item.key);
   const href = `/item/${item.slug}/${item.id}`;
+  if (!c) return null;
 
   return (
     <div className={`group relative panel overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-line-2 hover:shadow-[var(--shadow)] ${inCart ? "ring-2 ring-brand border-transparent" : ""}`}>
@@ -71,7 +73,7 @@ export function ItemCard({ item: raw, dense = false, selectable = false }: { ite
             {item.price != null ? (
               <>
                 <Tez v={item.price} className={`${dense ? "text-sm" : "text-base"} font-semibold`} />
-                {!dense && <div className="text-[11px] text-dim num">{fmtUsd(tezToUsd(item.price))}</div>}
+                {!dense && <div className="text-[11px] text-dim num"><Usd v={item.price} /></div>}
               </>
             ) : (
               <div className="text-[13px] text-muted">
@@ -152,7 +154,7 @@ export function CollectionCard({ c }: { c: Collection }) {
 
 export function OwnerChip({ addr, label }: { addr: string; label?: string }) {
   return (
-    <Link href="/profile" className="inline-flex items-center gap-2 hover:text-fg text-muted min-w-0">
+    <Link href={`/profile/${addr}`} className="inline-flex items-center gap-2 hover:text-fg text-muted min-w-0">
       <Avatar addr={addr} size={20} />
       <span className="num text-[13px] truncate">{label ?? `${addr.slice(0, 5)}…${addr.slice(-4)}`}</span>
     </Link>

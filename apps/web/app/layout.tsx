@@ -1,9 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Great_Vibes, Instrument_Serif, Sora } from "next/font/google";
+import { headers } from "next/headers";
 import Script from "next/script";
 import "./globals.css";
+import { CatalogProvider } from "@/lib/catalog";
+import { siteData } from "@/lib/server";
 import { StoreProvider } from "@/lib/store";
 import Header from "@/components/Header";
+import ApiNotice from "@/components/ApiNotice";
 import Footer from "@/components/Footer";
 import Spotlight from "@/components/Spotlight";
 import { CartDrawer, CheckoutModal, KycModal, Toasts } from "@/components/Overlays";
@@ -30,17 +34,21 @@ export const viewport: Viewport = {
 
 const themeScript = `try{var t=localStorage.getItem('terrastra.theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const site = await siteData();
   return (
     <html lang="en" suppressHydrationWarning className={`${geist.variable} ${mono.variable} ${display.variable} ${serif.variable} ${script.variable}`}>
       <head>
-        <Script id="theme-init" strategy="beforeInteractive">
+        <Script id="theme-init" strategy="beforeInteractive" nonce={nonce}>
           {themeScript}
         </Script>
       </head>
       <body className="min-h-dvh flex flex-col">
+        <CatalogProvider initial={site}>
         <StoreProvider>
           <Header />
+          <ApiNotice />
           <main className="flex-1">{children}</main>
           <Footer />
           <CartDrawer />
@@ -50,6 +58,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Toasts />
           <Spotlight />
         </StoreProvider>
+        </CatalogProvider>
       </body>
     </html>
   );

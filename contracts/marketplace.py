@@ -8,8 +8,11 @@ creator royalty and the marketplace fee paid in the same operation as the sale.
   seller has since revoked that approval or no longer owns the token.
 - Offers hold their tez in this contract until accepted or cancelled. A bidder
   can always take an offer back, even while the marketplace is paused.
+- An offer covers one token, any token of the collection, or any token in a set
+  the bidder names (a trait offer).
 - Only collections registered by the admin can be listed or bid on; the admin
-  sets each collection's royalty receiver and rate there.
+  sets each collection's royalty receiver and rate there. In a collection with
+  many creators (per_token), the rate comes from its token_royalty view.
 - Every state change emits an event. The Terrastra indexer reads these events
   (apps/api/src/indexer/indexer.ts); keep tags and field names in step with it.
 
@@ -32,7 +35,8 @@ def mtypes():
 
     offer: type = sp.record(
         fa2=sp.address,
-        token_id=sp.option[sp.nat],  # None: any token of the collection
+        token_id=sp.option[sp.nat],  # None: any token of the collection, or
+        token_ids=sp.set[sp.nat],  # any of these (a trait offer) if not empty
         bidder=sp.address,
         price=sp.mutez,
         expiry=sp.option[sp.timestamp],
@@ -41,8 +45,11 @@ def mtypes():
     collection: type = sp.record(
         royalty_receiver=sp.address,
         royalty_bps=sp.nat,
+        per_token=sp.bool,  # ask the FA2 contract's token_royalty view first
         active=sp.bool,
     )
+
+    royalty: type = sp.record(receiver=sp.address, bps=sp.nat)
 
     purchase: type = sp.record(listing_id=sp.nat, amount=sp.nat)
 
@@ -86,10 +93,16 @@ def marketplace():
         def split(self, params):
             """Royalty for the creator, fee for the treasury, and the rest for the seller."""
             c = self.data.collections[params.fa2]
-            royalty = sp.split_tokens(params.gross, c.royalty_bps, 10_000)
+            rate = sp.cast(sp.record(receiver=c.royalty_receiver, bps=c.royalty_bps), mtypes.royalty)
+            if c.per_token:
+                found = sp.view("token_royalty", params.fa2, params.token_id, mtypes.royalty)
+                if found.is_some():
+                    rate = found.unwrap_some()
+                    assert rate.bps <= 2_500, "ROYALTY_TOO_HIGH"
+            royalty = sp.split_tokens(params.gross, rate.bps, 10_000)
             fee = sp.split_tokens(params.gross, self.data.fee_bps, 10_000)
             return sp.record(
-                receiver=c.royalty_receiver, royalty=royalty, fee=fee, proceeds=params.gross - royalty - fee
+                receiver=rate.receiver, royalty=royalty, fee=fee, proceeds=params.gross - royalty - fee
             )
 
         # The token transfer and the payouts are written out in buy and
@@ -156,7 +169,7 @@ def marketplace():
                     sp.mutez(0),
                     fa2,
                 )
-                cut = self.split(sp.record(fa2=listing.fa2, gross=gross))
+                cut = self.split(sp.record(fa2=listing.fa2, token_id=listing.token_id, gross=gross))
                 if cut.royalty > sp.mutez(0):
                     sp.send(cut.receiver, cut.royalty)
                 if cut.fee > sp.mutez(0):
@@ -174,20 +187,40 @@ def marketplace():
         # ------------------------------------------------------------- offers
 
         @sp.entrypoint
-        def offer(self, fa2, token_id, expiry):
-            """Bid sp.amount on one token, or on any token of the collection (token_id None)."""
+        def offer(self, fa2, token_id, token_ids, criteria, expiry):
+            """Bid sp.amount on one token, on any of token_ids, or on any token of the collection.
+
+            `criteria` says in words how token_ids was chosen ("Material: Jade"); it is only
+            put in the event.
+            """
             sp.cast(token_id, sp.option[sp.nat])
+            sp.cast(token_ids, sp.set[sp.nat])
+            sp.cast(criteria, sp.string)
             sp.cast(expiry, sp.option[sp.timestamp])
             assert not self.data.paused, "PAUSED"
             _ = self.collection_of(fa2)
             assert sp.amount > sp.mutez(0), "ZERO_PRICE"
+            assert token_id.is_none() or sp.len(token_ids) == 0, "ONE_TARGET"
+            assert sp.len(token_ids) <= 500, "TOO_MANY_TOKENS"
+            assert sp.len(criteria) <= 100, "CRITERIA_TOO_LONG"
             if expiry.is_some():
                 assert expiry.unwrap_some() > sp.now, "EXPIRED"
             offer_id = self.data.next_offer_id
-            self.data.offers[offer_id] = sp.record(fa2=fa2, token_id=token_id, bidder=sp.sender, price=sp.amount, expiry=expiry)
+            self.data.offers[offer_id] = sp.record(
+                fa2=fa2, token_id=token_id, token_ids=token_ids, bidder=sp.sender, price=sp.amount, expiry=expiry
+            )
             self.data.next_offer_id += 1
             sp.emit(
-                sp.record(offer_id=offer_id, fa2=fa2, token_id=token_id, bidder=sp.sender, price=sp.amount, expiry=expiry),
+                sp.record(
+                    offer_id=offer_id,
+                    fa2=fa2,
+                    token_id=token_id,
+                    token_ids=token_ids,
+                    criteria=criteria,
+                    bidder=sp.sender,
+                    price=sp.amount,
+                    expiry=expiry,
+                ),
                 tag="offer",
             )
 
@@ -209,6 +242,8 @@ def marketplace():
             o = self.data.offers[offer_id]
             if o.token_id.is_some():
                 assert o.token_id.unwrap_some() == token_id, "WRONG_TOKEN"
+            if sp.len(o.token_ids) > 0:
+                assert token_id in o.token_ids, "WRONG_TOKEN"
             if o.expiry.is_some():
                 assert o.expiry.unwrap_some() > sp.now, "EXPIRED"
             assert sp.sender != o.bidder, "OWN_OFFER"
@@ -220,7 +255,7 @@ def marketplace():
                 sp.mutez(0),
                 fa2,
             )
-            cut = self.split(sp.record(fa2=o.fa2, gross=o.price))
+            cut = self.split(sp.record(fa2=o.fa2, token_id=token_id, gross=o.price))
             if cut.royalty > sp.mutez(0):
                 sp.send(cut.receiver, cut.royalty)
             if cut.fee > sp.mutez(0):
@@ -232,11 +267,16 @@ def marketplace():
         # -------------------------------------------------------------- admin
 
         @sp.entrypoint
-        def set_collection(self, fa2, royalty_receiver, royalty_bps, active):
+        def set_collection(self, fa2, royalty_receiver, royalty_bps, per_token, active):
             self.only_admin()
             assert royalty_bps <= 2_500, "ROYALTY_TOO_HIGH"
-            self.data.collections[fa2] = sp.record(royalty_receiver=royalty_receiver, royalty_bps=royalty_bps, active=active)
-            sp.emit(sp.record(fa2=fa2, royalty_receiver=royalty_receiver, royalty_bps=royalty_bps, active=active), tag="collection")
+            self.data.collections[fa2] = sp.record(
+                royalty_receiver=royalty_receiver, royalty_bps=royalty_bps, per_token=per_token, active=active
+            )
+            sp.emit(
+                sp.record(fa2=fa2, royalty_receiver=royalty_receiver, royalty_bps=royalty_bps, per_token=per_token, active=active),
+                tag="collection",
+            )
 
         @sp.entrypoint
         def set_fee(self, fee_bps):

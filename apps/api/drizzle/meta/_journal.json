@@ -36,6 +36,76 @@
       "when": 1797649906954,
       "tag": "0004_sale_amount",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797685893751,
+      "tag": "0005_daily_stats",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797685955840,
+      "tag": "0006_rates_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797687499805,
+      "tag": "0007_onchain",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797687501382,
+      "tag": "0008_drop_offer_trait",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797689372748,
+      "tag": "0009_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797690863690,
+      "tag": "0010_messages_and_partners",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797692776783,
+      "tag": "0011_moderation",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797694153882,
+      "tag": "0012_properties",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797695821568,
+      "tag": "0013_worlds",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797700692673,
+      "tag": "0014_permits",
+      "breakpoints": true
     }
   ]
 }

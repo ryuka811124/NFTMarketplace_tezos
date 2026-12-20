@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { InMemorySigner } from "@taquito/signer";
 import { b58Encode, PrefixV2 } from "@taquito/utils";
 import { sql } from "drizzle-orm";
-import { COLLECTIONS, getItems } from "@terrastra/shared";
+import { COLLECTIONS, getItems } from "../src/demo/catalogue";
 import { micheline } from "../src/auth";
 import { testApp } from "./helpers";
 

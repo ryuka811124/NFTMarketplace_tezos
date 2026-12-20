@@ -5,7 +5,8 @@
 
 import type { BeaconWallet } from "@taquito/beacon-wallet";
 import { micheline } from "@terrastra/shared";
-import { NETWORK, RPC_URL } from "./chain";
+import { NETWORK } from "./chain";
+import { rpcUrl } from "./rpc";
 
 export type WalletId = "temple" | "kukai" | "metamask";
 
@@ -44,7 +45,7 @@ export function getWallet(): Promise<BeaconWallet> {
     return new BeaconWallet({
       name: "Terrastra",
       iconUrl: `${window.location.origin}/brand/terrastra-mark.png`,
-      network: { type: NETWORK === "mainnet" ? NetworkType.MAINNET : NetworkType.SHADOWNET, rpcUrl: RPC_URL },
+      network: { type: NETWORK === "mainnet" ? NetworkType.MAINNET : NetworkType.SHADOWNET, rpcUrl: await rpcUrl() },
     });
   })();
   return walletPromise;
@@ -93,7 +94,7 @@ export async function signMessage(message: string): Promise<string> {
 
 /** Spendable balance in tez, read from the RPC node. */
 export async function getBalance(address: string): Promise<number> {
-  const res = await fetch(`${RPC_URL}/chains/main/blocks/head/context/contracts/${address}/balance`);
+  const res = await fetch(`${await rpcUrl()}/chains/main/blocks/head/context/contracts/${address}/balance`);
   if (!res.ok) throw new Error(`balance request failed (${res.status})`);
   return Number(await res.json()) / 1_000_000;
 }

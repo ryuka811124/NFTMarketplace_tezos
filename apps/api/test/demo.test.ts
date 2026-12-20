@@ -1,12 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COLLECTIONS, DROP_PHOTOS, NFT_PHOTOS, WORLD_PHOTOS, getItems } from "../src/index";
+import { COLLECTIONS, DROP_PHOTOS, NFT_PHOTOS, getItems } from "../src/demo/catalogue";
 
 test("every photo id is used exactly once", () => {
   const ids = [
     ...Object.values(NFT_PHOTOS).flat(),
     ...Object.values(DROP_PHOTOS),
-    ...Object.values(WORLD_PHOTOS).flat(),
   ];
   const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
   assert.deepEqual(dupes, []);

@@ -2,14 +2,17 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, LayoutGrid, Rows3, SlidersHorizontal, Star } from "lucide-react";
 import Artwork from "@/components/Artwork";
+import PropertyMap from "@/components/PropertyMap";
 import CollectionLogo from "@/components/CollectionLogo";
 import { ItemCard } from "@/components/Cards";
-import { CatBadge, Change, Empty, Sparkline, Tez, Verified } from "@/components/ui";
-import { allItems, CATEGORY_META, COLLECTIONS, fmtNum, getCollection, timeframeMult, type Category, type Collection } from "@/lib/data";
+import { CardSkeletons, CatBadge, Change, Empty, Sparkline, Tez, Verified } from "@/components/ui";
+import { useCatalog } from "@/lib/catalog";
+import { CATEGORY_META, fmtNum, type Category, type Collection, type Period } from "@/lib/data";
 import { useStore } from "@/lib/store";
+import { useItemPages } from "@/lib/use-pages";
 
 type SortKey = "vol" | "floor" | "chg" | "offer" | "sales" | "owners" | "supply";
 
@@ -26,7 +29,8 @@ function Explore() {
   const router = useRouter();
   const path = usePathname();
   const cat = (params.get("cat") as Category | null) ?? "all";
-  const view = params.get("view") === "items" ? "items" : "collections";
+  const views = cat === "estate" ? (["collections", "items", "map"] as const) : (["collections", "items"] as const);
+  const view = views.find((v) => v === params.get("view")) ?? "collections";
   const set = (k: string, v: string | null) => {
     const p = new URLSearchParams(params.toString());
     if (v == null) p.delete(k);
@@ -44,8 +48,8 @@ function Explore() {
           <p className="text-muted mt-2 max-w-2xl text-sm">{meta ? meta.blurb : "Property interests, game assets and art, priced in tez and settled on Tezos."}</p>
         </div>
         <div className="flex rounded-full border border-line p-1">
-          {(["collections", "items"] as const).map((v) => (
-            <button key={v} onClick={() => set("view", v === "items" ? "items" : null)} className={`px-4 h-8 rounded-full text-sm font-medium capitalize ${view === v ? "bg-fg text-bg" : "text-muted hover:text-fg"}`}>
+          {views.map((v) => (
+            <button key={v} onClick={() => set("view", v === "collections" ? null : v)} className={`px-4 h-8 rounded-full text-sm font-medium capitalize ${view === v ? "bg-fg text-bg" : "text-muted hover:text-fg"}`}>
               {v}
             </button>
           ))}
@@ -58,7 +62,7 @@ function Explore() {
           </button>
         ))}
       </div>
-      {view === "collections" ? <CollectionsTable cat={cat} /> : <ItemsGrid cat={cat} />}
+      {view === "collections" ? <CollectionsTable cat={cat} /> : view === "map" ? <PropertyMap /> : <ItemsGrid cat={cat} />}
     </div>
   );
 }
@@ -66,7 +70,8 @@ function Explore() {
 /* ---------------------------------------------------------- Collections */
 function CollectionsTable({ cat }: { cat: Category | "all" }) {
   const store = useStore();
-  const [tf, setTf] = useState("1d");
+  const { collections } = useCatalog();
+  const [tf, setTf] = useState<Period>("1d");
   const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: "vol", dir: -1 });
   const [verified, setVerified] = useState(false);
   const [watchOnly, setWatchOnly] = useState(false);
@@ -74,13 +79,12 @@ function CollectionsTable({ cat }: { cat: Category | "all" }) {
   const [max, setMax] = useState("");
 
   const rows = useMemo(() => {
-    const m = timeframeMult[tf];
     const val = (c: Collection): number =>
-      ({ vol: c.vol1d * m, floor: c.floor, chg: c.floorChange, offer: c.topOffer, sales: c.sales1d * m, owners: c.owners, supply: c.supply })[sort.k];
-    return COLLECTIONS.filter((c) => (cat === "all" || c.category === cat) && (!verified || c.verified) && (!watchOnly || store.watch.includes(c.slug)))
+      ({ vol: c.periods[tf].vol, floor: c.floor, chg: c.periods[tf].change, offer: c.topOffer, sales: c.periods[tf].sales, owners: c.owners, supply: c.supply })[sort.k];
+    return collections.filter((c) => (cat === "all" || c.category === cat) && (!verified || c.verified) && (!watchOnly || store.watch.includes(c.slug)))
       .filter((c) => (!min || c.floor >= +min) && (!max || c.floor <= +max))
       .sort((a, b) => (val(a) - val(b)) * sort.dir);
-  }, [cat, tf, sort, verified, watchOnly, min, max, store.watch]);
+  }, [collections, cat, tf, sort, verified, watchOnly, min, max, store.watch]);
 
   const H = ({ k, children, className = "" }: { k: SortKey; children: React.ReactNode; className?: string }) => (
     <button onClick={() => setSort((s) => ({ k, dir: s.k === k ? (s.dir === 1 ? -1 : 1) : -1 }))} className={`inline-flex items-center gap-1 justify-end hover:text-fg ${sort.k === k ? "text-fg" : ""} ${className}`}>
@@ -89,12 +93,11 @@ function CollectionsTable({ cat }: { cat: Category | "all" }) {
     </button>
   );
 
-  const m = timeframeMult[tf];
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 py-4">
         <div className="flex rounded-full border border-line p-0.5">
-          {["1h", "1d", "7d", "30d"].map((t) => (
+          {(["1h", "1d", "7d", "30d"] as Period[]).map((t) => (
             <button key={t} onClick={() => setTf(t)} className={`px-3 h-7 rounded-full text-[12px] font-medium num ${tf === t ? "bg-card-2 text-fg" : "text-muted hover:text-fg"}`}>
               {t}
             </button>
@@ -161,10 +164,10 @@ function CollectionsTable({ cat }: { cat: Category | "all" }) {
                       </Link>
                     </td>
                     <td className="text-right"><Tez v={c.floor} className="font-medium" /></td>
-                    <td className="text-right"><Change v={c.floorChange * (tf === "1h" ? 0.2 : tf === "7d" ? 2.1 : tf === "30d" ? 3.4 : 1)} /></td>
+                    <td className="text-right"><Change v={c.periods[tf].change} /></td>
                     <td className="text-right"><Tez v={c.topOffer} /></td>
-                    <td className="text-right"><Tez v={c.vol1d * m} className="font-medium" /></td>
-                    <td className="text-right num">{fmtNum(Math.round(c.sales1d * m))}</td>
+                    <td className="text-right"><Tez v={c.periods[tf].vol} className="font-medium" /></td>
+                    <td className="text-right num">{fmtNum(c.periods[tf].sales)}</td>
                     <td className="text-right num">{fmtNum(c.owners)}</td>
                     <td className="text-right num">{fmtNum(c.supply)}</td>
                     <td className="pr-3"><Sparkline data={c.spark} className="w-24 h-8 ml-auto" /></td>
@@ -189,23 +192,21 @@ function ItemsGrid({ cat }: { cat: Category | "all" }) {
   const [max, setMax] = useState("");
   const [cols, setCols] = useState<string[]>([]);
   const [showFilters, setShowFilters] = useState(true);
-  const pool = COLLECTIONS.filter((c) => cat === "all" || c.category === cat);
+  const { collections } = useCatalog();
+  const pool = collections.filter((c) => cat === "all" || c.category === cat);
 
-  const items = useMemo(() => {
-    let r = allItems()
-      .map((x) => store.view(x))
-      .filter((x) => cat === "all" || getCollection(x.slug)!.category === cat)
-      .filter((x) => cols.length === 0 || cols.includes(x.slug))
-      .filter((x) => !buyNow || x.price != null)
-      .filter((x) => (!min || (x.price ?? 0) >= +min) && (!max || (x.price ?? Infinity) <= +max));
-    if (sort === "rec") r = r.sort((a, b) => (a.seed % 997) - (b.seed % 997));
-    if (sort === "low") r = r.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
-    if (sort === "high") r = r.sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
-    if (sort === "rare") r = r.sort((a, b) => a.rank / getCollection(a.slug)!.supply - b.rank / getCollection(b.slug)!.supply);
-    if (sort === "liked") r = r.sort((a, b) => b.likes - a.likes);
-    return r.slice(0, 120);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cat, cols, buyNow, min, max, sort, store.owned, store.listings]);
+  const path = useMemo(() => {
+    const p = new URLSearchParams({ limit: "48", sort, status: buyNow ? "listed" : "all" });
+    if (cat !== "all") p.set("category", cat);
+    if (cols.length) p.set("collections", cols.join(","));
+    if (+min > 0) p.set("min", String(+min));
+    if (+max > 0) p.set("max", String(+max));
+    return `/v1/items?${p}`;
+  }, [cat, cols, buyNow, min, max, sort]);
+  const pages = useItemPages(path);
+  const items = pages.items.map((x) => store.view(x)).filter((x) => !buyNow || x.price != null);
+  // A collection picked in one category should not filter another.
+  useEffect(() => setCols([]), [cat]);
 
   return (
     <div className="pt-4">
@@ -213,7 +214,7 @@ function ItemsGrid({ cat }: { cat: Category | "all" }) {
         <button className="btn btn-soft h-9" onClick={() => setShowFilters(!showFilters)}>
           <SlidersHorizontal className="w-4 h-4" /> Filters
         </button>
-        <span className="text-sm text-muted num">{items.length} results</span>
+        <span className="text-sm text-muted num">{pages.total} results</span>
         <div className="ml-auto flex items-center gap-2">
           <select value={sort} onChange={(e) => setSort(e.target.value)} className="input h-9 w-auto pr-8 rounded-full">
             <option value="rec">Recommended</option>
@@ -268,13 +269,22 @@ function ItemsGrid({ cat }: { cat: Category | "all" }) {
             </div>
           </aside>
         )}
-        {items.length === 0 ? (
-          <Empty title="Nothing here yet" body="Try removing a filter." />
+        {pages.first ? (
+          <CardSkeletons n={12} className="grid gap-3 sm:gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4" />
+        ) : items.length === 0 ? (
+          <Empty title={pages.error ? "Items could not load" : "Nothing here yet"} body={pages.error ? "Check your connection and reload the page." : "Try removing a filter."} />
         ) : (
+          <div>
           <div className={`grid gap-3 sm:gap-4 ${dense ? "grid-cols-2 sm:grid-cols-4 xl:grid-cols-6" : "grid-cols-2 md:grid-cols-3 xl:grid-cols-4"}`}>
             {items.map((it) => (
               <ItemCard key={it.key} item={it} dense={dense} />
             ))}
+          </div>
+          {pages.hasMore && (
+            <button className="btn btn-soft mt-6 mx-auto block" disabled={pages.busy} onClick={pages.more}>
+              {pages.busy ? "Loading…" : "Show more"}
+            </button>
+          )}
           </div>
         )}
       </div>

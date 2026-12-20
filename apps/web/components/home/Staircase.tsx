@@ -2,35 +2,41 @@
 
 import Link from "next/link";
 import Artwork from "@/components/Artwork";
-import { Tez } from "@/components/ui";
-import { CATEGORY_META, getCollection, getItems, tezToUsd, fmtUsd } from "@/lib/data";
+import { Tez, Usd } from "@/components/ui";
+import { CATEGORY_META, type Category, type Collection, type Item } from "@/lib/data";
 
-// Bottom-left to top-right. One line of use case per tile.
-// `pick` is the token index in the collection (a listed one, chosen for the
-// photo). Other home-page sections skip these tokens, so nothing repeats.
-const TILES: { slug: string; pick: number; use: string }[] = [
-  { slug: "liquen-dice-forge", pick: 3, use: "Dice skin · ranked backgammon" },
-  { slug: "glass-bodies", pick: 11, use: "1/1 3D sculpture · 10% royalty" },
-  { slug: "harborline-lofts", pick: 8, use: "Rental income · monthly payouts" },
-  { slug: "arena-avatars", pick: 3, use: "Player avatar · every Arena game" },
-  { slug: "chromatic-strata", pick: 9, use: "1/1 fluid pour · TZIP-21 provenance" },
-  { slug: "arena-season-01", pick: 6, use: "Season pass · 1.5x XP and quests" },
-  { slug: "azure-cove", pick: 10, use: "Villa share · 8.2% target yield" },
-];
+const STEPS = 7;
 
-export function stairTiles() {
-  return TILES.map((t) => {
-    const c = getCollection(t.slug)!;
-    const items = getItems(t.slug);
-    const listed = items.filter((x) => x.price != null);
-    const it = items[t.pick]?.price != null ? items[t.pick] : listed[listed.length - 1];
-    return { ...t, c, it };
-  });
+export interface Tile {
+  c: Collection;
+  it: Item;
+  /** One line on what the token is for. */
+  use: string;
 }
 
-export default function Staircase() {
-  const n = TILES.length;
-  const tiles = stairTiles();
+const useOf = (c: Collection, it: Item) =>
+  c.estate
+    ? `${c.estate.targetYield}% target yield · ${c.estate.distributions.split(",")[0].toLowerCase()} payouts`
+    : c.game
+      ? `Playable · ${c.game.game}`
+      : `${it.traits[0]?.value ?? "Original"} · ${c.royalty}% royalty`;
+
+/** The busiest collections, categories taking turns, each with one listed token. */
+export function stairTiles(collections: Collection[], items: Item[]): Tile[] {
+  const first = new Map<string, Item>();
+  for (const it of items) if (!first.has(it.slug)) first.set(it.slug, it);
+  const queues = (["games", "art", "estate"] as Category[]).map((cat) => collections.filter((c) => c.category === cat && first.has(c.slug)));
+  const out: Tile[] = [];
+  for (let i = 0; out.length < STEPS && queues.some((q) => q.length); i++) {
+    const c = queues[i % queues.length].shift();
+    if (c) out.push({ c, it: first.get(c.slug)!, use: useOf(c, first.get(c.slug)!) });
+  }
+  return out;
+}
+
+// Bottom-left to top-right.
+export default function Staircase({ tiles }: { tiles: Tile[] }) {
+  const n = tiles.length;
 
   return (
     <div className="relative h-[520px] sm:h-[560px] xl:h-[590px] [--tw:250px] [--th:84px] sm:[--tw:272px]">
@@ -48,13 +54,13 @@ export default function Staircase() {
         </svg>
       </div>
 
-      {tiles.map(({ slug, use, c, it }, i) => {
-        const f = i / (n - 1);
+      {tiles.map(({ use, c, it }, i) => {
+        const f = n > 1 ? i / (n - 1) : 0.5;
         const meta = CATEGORY_META[c.category];
         return (
           <Link
-            key={slug}
-            href={`/item/${slug}/${it.id}`}
+            key={c.slug}
+            href={`/item/${c.slug}/${it.id}`}
             className="stair-tile group absolute flex items-stretch overflow-hidden rounded-xl border border-line-2 bg-card/80 backdrop-blur-md w-[var(--tw)] h-[var(--th)] outline-none"
             style={{
               left: `calc((100% - var(--tw)) * ${f})`,
@@ -75,7 +81,7 @@ export default function Staircase() {
               <span className="text-[13px] font-semibold truncate leading-[1.2] stair-txt group-hover:text-fg">{c.name}</span>
               <span className="flex items-baseline gap-1.5 leading-[1.2]">
                 <Tez v={it.price} className="text-[13px] font-semibold text-fg" />
-                <span className="text-[10.5px] text-dim num">{fmtUsd(tezToUsd(it.price ?? 0))}</span>
+                <span className="text-[10.5px] text-dim num"><Usd v={it.price} /></span>
               </span>
               <span className="text-[10.5px] text-muted truncate leading-[1.25]">{use}</span>
             </span>

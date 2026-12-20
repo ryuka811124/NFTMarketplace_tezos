@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { mulberry32, photoUrl, type ArtStyle } from "@/lib/data";
+import { mediaUrl, mulberry32, type ArtStyle } from "@/lib/data";
 
 type Props = {
-  /** Photo id from lib/photos.ts. Without one, generated artwork is shown. */
+  /** Image reference (see mediaUrl). Without one, generated artwork is shown. */
   photo?: string;
   style: ArtStyle;
   seed: number;
@@ -35,7 +35,7 @@ export default function Artwork({ w = 360, eager, photo, ...p }: Props) {
     // eslint-disable-next-line @next/next/no-img-element
     <img
       ref={ref}
-      src={photoUrl(photo, px)}
+      src={mediaUrl(photo, px)}
       alt=""
       loading={eager ? "eager" : "lazy"}
       decoding="async"

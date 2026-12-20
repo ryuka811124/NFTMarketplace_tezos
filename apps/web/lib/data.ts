@@ -1,3 +1,5 @@
-// The catalogue now lives in @terrastra/shared, so the API can seed its
-// database with exactly what the pages show. Pages keep importing "@/lib/data".
+// Shared types and display helpers. Data itself comes from the API: see
+// lib/catalog.tsx and lib/use-api.ts.
 export * from "@terrastra/shared";
+export { WORLD_PHOTOS } from "./photos";
+export { mediaUrl } from "./media";

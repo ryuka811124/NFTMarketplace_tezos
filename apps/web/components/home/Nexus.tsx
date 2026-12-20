@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Building2, Gamepad2, Palette } from "lucide-react";
 import { Tez } from "@/components/ui";
-import { CATEGORY_META, COLLECTIONS, fmtNum, type Category } from "@/lib/data";
+import { useCatalog } from "@/lib/catalog";
+import { CATEGORY_META, fmtNum, type Category } from "@/lib/data";
 
 /*
  * "Where the worlds meet": Terrastra at the hub, the three worlds around it,
@@ -119,6 +120,7 @@ const pct = ([x, y]: [number, number]) => ({ left: `${(x / W) * 100}%`, top: `${
 
 /* ----------------------------------------------------------- component -- */
 export default function Nexus() {
+  const { collections } = useCatalog();
   const root = useRef<HTMLElement>(null);
   const [seen, setSeen] = useState(false);
   const [still, setStill] = useState(false);
@@ -157,7 +159,7 @@ export default function Nexus() {
     return b.id === "hub" || n === b.a || n === b.b || n === "hub";
   };
 
-  const totals = { cols: COLLECTIONS.length, vol: COLLECTIONS.reduce((a, c) => a + c.vol1d, 0) };
+  const totals = { cols: collections.length, vol: collections.reduce((a, c) => a + c.vol1d, 0) };
 
   return (
     <section
@@ -275,7 +277,7 @@ export default function Nexus() {
 
             {/* worlds */}
             {NODES.map((n) => {
-              const cols = COLLECTIONS.filter((c) => c.category === n.id);
+              const cols = collections.filter((c) => c.category === n.id);
               const vol = cols.reduce((a, c) => a + c.vol1d, 0);
               const Icon = n.icon;
               const on = nodeOn(n.id);
@@ -360,6 +362,7 @@ export default function Nexus() {
 
 /** "Estate ─ Games" chip: two world dots joined by a gradient line. */
 function Link2({ a, b }: { a: NodeId; b: NodeId }) {
+  const { collections } = useCatalog();
   const name = (n: NodeId) => (n === "hub" ? "Terrastra" : CATEGORY_META[n].short);
   if (a === "hub")
     return (
@@ -368,7 +371,7 @@ function Link2({ a, b }: { a: NodeId; b: NodeId }) {
           <span key={n} className="w-2 h-2 rounded-full" style={{ background: COLOR[n] }} />
         ))}
         <span className="ml-1">
-          All worlds<span className="hidden sm:inline"> · {fmtNum(COLLECTIONS.length)} collections</span>
+          All worlds<span className="hidden sm:inline"> · {fmtNum(collections.length)} collections</span>
         </span>
       </span>
     );
