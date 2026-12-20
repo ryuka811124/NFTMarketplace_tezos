@@ -1,0 +1,14 @@
+# HTTPS for the site and the API. Certificates are fetched and renewed by Caddy.
+
+{$SITE_HOST} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}
+
+{$API_HOST} {
+	encode zstd gzip
+	# Only Prometheus, inside the network, reads these.
+	@private path /metrics /ready
+	respond @private 404
+	reverse_proxy api:4000
+}

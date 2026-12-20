@@ -13,6 +13,7 @@ import { openDatabase, type Database } from "../src/db/client";
 import { seedDemo } from "../src/db/seed";
 import { diskBlobs } from "../src/media/blobs";
 import type { Mail } from "../src/notify/channels";
+import { openGuard } from "../src/permits";
 import { openSecrets } from "../src/secret";
 import { openPinner, type Pinner } from "../src/media/pin";
 
@@ -56,7 +57,7 @@ export async function testApp({ seed = true, pinner, env = {} }: { seed?: boolea
   const blobs = diskBlobs(dir);
   const secrets = openSecrets(config);
   const sentMail: Mail[] = [];
-  const app = await buildApp({ config, database, blobs, pinner: pinner ?? openPinner(config), secrets, mail: async (m) => void sentMail.push(m) });
+  const app = await buildApp({ config, database, blobs, pinner: pinner ?? openPinner(config), secrets, mail: async (m) => void sentMail.push(m), guard: await openGuard(config) });
   return {
     app,
     database,

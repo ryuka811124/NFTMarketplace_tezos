@@ -5,6 +5,7 @@ import { openBlobs } from "./media/blobs";
 import { openPinner } from "./media/pin";
 import { openMail } from "./notify/channels";
 import { openSecrets } from "./secret";
+import { openGuard } from "./permits";
 import { openMetrics } from "./observe/metrics";
 import { flushReports } from "./observe/sentry";
 import { startRates } from "./rates";
@@ -21,7 +22,7 @@ await ensureStudios(database.db, config);
 const blobs = openBlobs(config);
 const pinner = openPinner(config);
 const secrets = openSecrets(config);
-const app = await buildApp({ config, database, blobs, pinner, secrets, mail: openMail(config), metrics: openMetrics(database.db).withProcess() });
+const app = await buildApp({ config, database, blobs, pinner, secrets, mail: openMail(config), metrics: openMetrics(database.db).withProcess(), guard: await openGuard(config) });
 const stopRates = config.RATES_ENABLED ? startRates(database.db, app.log) : () => {};
 const stopWorkers = config.EMBED_WORKERS ? startWorkers(database.db, config, (msg) => app.log.info(msg)) : async () => {};
 const shutdown = async () => {

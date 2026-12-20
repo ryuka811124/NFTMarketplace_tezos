@@ -17,6 +17,7 @@ import { mediaLibrary } from "./media/library";
 import { openPinner } from "./media/pin";
 import { tzktClient } from "./indexer/tzkt";
 import { report } from "./observe/sentry";
+import { dropOldPermits } from "./permits";
 
 export type Log = (msg: string) => void;
 
@@ -101,6 +102,7 @@ export function startWorkers(db: Db, config: Config, log: Log) {
     loop("alerts", 30_000, () => checkAlerts(db), log),
     loop("jobs", 2_000, () => runJobs(db, handlers), log),
     loop("old jobs", 3_600_000, () => dropOldJobs(db), log),
+    loop("old permits", 24 * 3_600_000, () => dropOldPermits(db), log),
     ...(config.TELEGRAM_BOT_TOKEN ? [loop("telegram", 1_000, () => pollTelegram(db, config), log)] : []),
     loop("investors", 6 * 3_600_000, () => remindInvestors(db), log),
     loop("wallets", 60_000, () => learnWallets(db, config.tzktUrl), log),

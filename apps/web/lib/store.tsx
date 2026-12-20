@@ -98,6 +98,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [checkout, setCheckout] = useState<string[] | null>(null);
   const pending = useRef<(() => void) | null>(null);
   const tid = useRef(1);
+  const latest = useRef(s);
+  latest.current = s;
 
   // The wallet of the last visit, until it answers. It stays saved meanwhile, so
   // leaving the page at that moment does not disconnect it.
@@ -126,9 +128,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // The user may have connected another wallet in the meantime.
       if (!restoring.current) return;
       restoring.current = null;
+      const wallet: Wallet = { ...remembered, publicKey: account.publicKey, signedIn };
+      // For a click that comes before the page is drawn again.
+      latest.current = { ...latest.current, wallet };
       setS((x) => ({
         ...x,
-        wallet: { ...remembered, publicKey: account.publicKey, signedIn },
+        wallet,
         ...(me && signedIn ? { watch: me.watchlist, liked: me.likes } : {}),
       }));
       getBalance(account.address)
@@ -136,7 +141,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .catch(() => {});
       const fn = pending.current;
       pending.current = null;
-      if (fn) setTimeout(fn, 50);
+      if (!fn) return;
+      // It may have been asked for again, because this took long.
+      setWalletOpen(false);
+      setTimeout(fn, 50);
     });
   }, []);
 
@@ -156,7 +164,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const requireWallet = useCallback(
     (fn?: () => void) => {
-      if (s.wallet) {
+      if (latest.current.wallet) {
         fn?.();
         return true;
       }
@@ -166,11 +174,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       else setTimeout(() => restoring.current && pending.current && setWalletOpen(true), 5_000);
       return false;
     },
-    [s.wallet]
+    []
   );
-
-  const latest = useRef(s);
-  latest.current = s;
 
   /** Sign in to the API and merge the account's watchlist and likes with this browser's. */
   const signIn = useCallback(async () => {

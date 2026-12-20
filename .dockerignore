@@ -1,0 +1,12 @@
+**/node_modules
+**/.next
+**/.next-e2e
+**/.data
+**/.env*
+**/*.tsbuildinfo
+.git
+.github
+contracts/build
+contracts/.venv
+deploy
+README.md

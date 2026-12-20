@@ -164,5 +164,13 @@ export interface Drop {
   perWallet: number;
   endsInSec?: number;
   /** Set for real drops: what a mint operation refers to. */
-  sale?: { contract: string; dropId: number; token: string; tokenId: number; collection: string | null };
+  sale?: {
+    contract: string;
+    dropId: number;
+    token: string;
+    tokenId: number;
+    collection: string | null;
+    /** A mint needs a permit from the API, which only a wallet that passes its checks gets. */
+    guarded: boolean;
+  };
 }

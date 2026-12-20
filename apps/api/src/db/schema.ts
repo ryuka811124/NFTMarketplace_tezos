@@ -237,7 +237,24 @@ export const drops = pgTable("drops", {
   media: text("media").notNull(),
   blurb: text("blurb").notNull().default(""),
   display: jsonb("display").$type<{ style: ArtStyle; palette: string[] }>().notNull(),
+  /** The public key that signs permits to mint (src/permits.ts). Without one, anybody can mint. */
+  guard: text("guard"),
 });
+
+/** Who was given a permit for a guarded drop. */
+export const dropPermits = pgTable(
+  "drop_permits",
+  {
+    drop: text("drop")
+      .notNull()
+      .references(() => drops.slug, { onDelete: "cascade" }),
+    address: text("address").notNull(),
+    /** A keyed hash of the network address, to count wallets and for nothing else. Dropped after 30 days. */
+    source: text("source").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.drop, t.address] }), index("drop_permits_source_idx").on(t.drop, t.source)],
+);
 
 /** Files people uploaded, named by their IPFS CID. The bytes are in the blob store. */
 export const media = pgTable(

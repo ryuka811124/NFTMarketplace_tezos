@@ -8,6 +8,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MichelsonMap, ParameterSchema } from "@taquito/michelson-encoder";
+import { InMemorySigner } from "@taquito/signer";
+import { permitBytes } from "../../api/src/permits";
+import { TEST_KEY } from "../e2e/fixture";
 import * as calls from "../lib/calls";
 import { toArgs } from "../lib/tx-args";
 
@@ -47,20 +50,44 @@ const CASES: [contract: string, call: calls.Call, expected: string | null][] = [
   ["registry", calls.setInvestors(KT, [{ address: ME, tier: 1, expiry: soon.toISOString() }, { address: ME, tier: 0, expiry: null }]), "NOT_OPERATOR"],
 ];
 
+/** The storage of the drops contract with one guarded drop in it. */
+function guardedDrop(storage: Node, guard: string): Node {
+  const value = (o: object) => o as Node;
+  const config = [
+    value({ prim: "None" }), value({ string: KT }), { prim: "Some", args: [value({ string: guard })] }, value({ int: "5" }), value({ int: "3000000" }),
+    value({ string: ME }), { prim: "False" }, value({ string: "2026-01-01T00:00:00Z" }), value({ int: "10" }), value({ int: "0" }),
+  ];
+  const pair = (list: Node[]): Node => (list.length === 1 ? list[0] : { prim: "Pair", args: [list[0], pair(list.slice(1))] });
+  const copy = structuredClone(storage);
+  // admin, bought, drops, ...
+  copy.args![1].args![1].args![0] = [{ prim: "Elt", args: [value({ int: "1" }), pair([{ prim: "True" }, pair(config), value({ int: "0" })])] }] as never;
+  return copy;
+}
+
 async function main() {
   const chainId = (await (await fetch(`${RPC}/chains/main/chain_id`)).json()) as string;
+  // Permits as the API signs them: the compiled contract has to rebuild the same bytes.
+  const guard = new InMemorySigner(TEST_KEY);
+  const permit = async (change: Partial<Parameters<typeof permitBytes>[0]> = {}) => {
+    const expiry = new Date(Math.floor(soon.getTime() / 1000) * 1000);
+    return { expiry: expiry.toISOString(), signature: (await guard.sign(permitBytes({ contract: KT, chainId, dropId: 1, buyer: ME, expiry, ...change }))).prefixSig };
+  };
+  const mint = (p: calls.Permit | null) => calls.mintDrop(KT, { dropId: 1, amount: 2, price: 3, permit: p });
+  // NOT_MINTABLE comes after the permit: there is no token contract here.
+  CASES.push(["drops", mint(await permit()), "NOT_MINTABLE"], ["drops", mint(null), "PERMIT_NEEDED"], ["drops", mint(await permit({ buyer: KT })), "BAD_PERMIT"], ["drops", mint(await permit({ dropId: 2 })), "BAD_PERMIT"]);
+  const guardKey = await guard.publicKey();
   let failed = 0;
   for (const [name, call, expected] of CASES) {
     const { code, storage } = load(name);
     // The studio build must let anyone create.
-    const open = name === "collection" ? (JSON.parse(JSON.stringify(storage).replace('{"prim":"False"}', '{"prim":"True"}')) as Node) : storage;
+    const open = name === "collection" ? (JSON.parse(JSON.stringify(storage).replace('{"prim":"False"}', '{"prim":"True"}')) as Node) : name === "drops" && expected !== "NO_DROP" ? guardedDrop(storage, guardKey) : storage;
     const type = find(code.find((n) => n.prim === "parameter")!, `%${call.entrypoint}`);
     if (!type) throw new Error(`${name} has no ${call.entrypoint}`);
     const input = new ParameterSchema(type).EncodeObject(toArgs(call.args, MichelsonMap as never) as never);
     const res = await fetch(`${RPC}/chains/main/blocks/head/helpers/scripts/run_code`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ script: code, storage: open, input, entrypoint: call.entrypoint, amount: String(call.mutez ?? 0), balance: "100000000", chain_id: chainId, source: ME, payer: ME }),
+      body: JSON.stringify({ script: code, storage: open, input, entrypoint: call.entrypoint, amount: String(call.mutez ?? 0), balance: "100000000", chain_id: chainId, source: ME, payer: ME, self: KT }),
     });
     const text = await res.text();
     const got = res.ok ? null : (/"with":\{"string":"([^"]+)"/.exec(text.replace(/\s/g, ""))?.[1] ?? text.slice(0, 300));

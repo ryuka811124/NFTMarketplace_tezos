@@ -50,7 +50,7 @@ MD = sp.scenario_utils.metadata_of_url("ipfs://example")
 
 @sp.add_test()
 def test_drops():
-    sc = sp.test_scenario("Drops")
+    sc = sp.test_scenario("Drops", dtypes)
     admin, artist, alice, bob = (sp.test_account(n) for n in ("Admin", "Artist", "Alice", "Bob"))
     treasury = wallets.Receiver()
     sc += treasury
@@ -69,12 +69,12 @@ def test_drops():
     def config(**kw):
         base = dict(
             fa2=c.address, token_id=0, serial=False, price=sp.tez(2), supply=5, per_wallet=2,
-            start=sp.timestamp(100), end=sp.Some(sp.timestamp(200)), receiver=payee.address,
+            start=sp.timestamp(100), end=sp.Some(sp.timestamp(200)), receiver=payee.address, guard=None,
         )
         return sp.record(**{**base, **kw})
 
-    def mint(who, amount, tez, drop_id=1, now=150, **kw):
-        d.mint(drop_id=drop_id, amount=amount, _sender=who, _amount=sp.tez(tez), _now=sp.timestamp(now), **kw)
+    def mint(who, amount, tez, drop_id=1, now=150, permit=None, **kw):
+        d.mint(drop_id=drop_id, amount=amount, permit=permit, _sender=who, _amount=sp.tez(tez), _now=sp.timestamp(now), **kw)
 
     sc.h2("Only the admin configures, and only sane settings")
     d.configure_drop(drop_id=None, config=config(), _sender=artist, _valid=False, _exception="NOT_ADMIN")
@@ -120,6 +120,29 @@ def test_drops():
     d.configure_drop(drop_id=None, config=config(token_id=4, supply=1, price=sp.tez(0)), _sender=admin)  # drop 3
     mint(bob, 1, 0, drop_id=3)
 
+    sc.h2("A guarded drop needs a permit, for that buyer, drop, contract and time")
+    guard, other = sp.test_account("Guard"), sp.test_account("Other")
+    c.create([new(10)], _sender=artist)  # token 5
+    for _ in range(2):  # drops 4 and 5
+        d.configure_drop(drop_id=None, config=config(token_id=5, supply=5, guard=sp.Some(guard.public_key)), _sender=admin)
+    chain = sp.chain_id_cst("0x9caecab9")
+
+    def permit(buyer=alice, drop_id=4, expiry=160, contract=None, key=guard):
+        signed = sp.record(contract=d.address if contract is None else contract, chain=chain, drop_id=drop_id, buyer=buyer.address, expiry=sp.timestamp(expiry))
+        bytes_ = sp.pack(sp.set_type_expr(signed, dtypes.permitted))
+        return sp.Some(sp.record(expiry=sp.timestamp(expiry), signature=sp.make_signature(key.secret_key, bytes_)))
+
+    def guarded(**kw):
+        mint(alice, 1, 2, drop_id=4, _chain_id=chain, **kw)
+
+    guarded(_valid=False, _exception="PERMIT_NEEDED")
+    guarded(permit=permit(expiry=150), _valid=False, _exception="PERMIT_EXPIRED")
+    for bad in (permit(buyer=bob), permit(drop_id=5), permit(contract=c.address), permit(key=other)):
+        guarded(permit=bad, _valid=False, _exception="BAD_PERMIT")
+    guarded(permit=permit())
+    guarded(permit=permit())  # it lasts until it expires, within the limit per wallet
+    guarded(permit=permit(), _valid=False, _exception="WALLET_LIMIT")
+
     sc.h2("Property units sell only to verified wallets")
     r = registry.Registry(admin.address, MD)
     sc += r
@@ -127,10 +150,10 @@ def test_drops():
     sc += p
     p.create_class(sp.record(metadata={}, rules=sp.record(min_tier=1, locked_until=sp.Some(sp.timestamp(9_999)), max_supply=100)), _sender=admin)
     p.set_minter(minter=d.address, active=True, _sender=admin)
-    d.configure_drop(drop_id=None, config=config(fa2=p.address, supply=100, per_wallet=50), _sender=admin)  # drop 4
-    mint(alice, 10, 20, drop_id=4, _valid=False, _exception="RECEIVER_NOT_VERIFIED")
+    d.configure_drop(drop_id=None, config=config(fa2=p.address, supply=100, per_wallet=50), _sender=admin)  # drop 6
+    mint(alice, 10, 20, drop_id=6, _valid=False, _exception="RECEIVER_NOT_VERIFIED")
     r.set_status([sp.record(address=alice.address, tier=1, expiry=None)], _sender=admin)
-    mint(alice, 10, 20, drop_id=4)
+    mint(alice, 10, 20, drop_id=6)
     sc.verify(p.data.ledger[(alice.address, 0)] == 10)
 
 

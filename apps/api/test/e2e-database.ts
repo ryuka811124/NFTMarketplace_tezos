@@ -8,7 +8,7 @@ import * as t from "../src/db/schema";
 import { seedDemo } from "../src/db/seed";
 
 const [dir, json] = process.argv.slice(2);
-const { contracts, slug, home, wallet } = JSON.parse(json) as { contracts: Record<string, string>; slug: string; home: string; wallet: string };
+const { contracts, slug, home, wallet, guard } = JSON.parse(json) as { contracts: Record<string, string>; slug: string; home: string; wallet: string; guard: string };
 const { db, migrate, close } = await openDatabase({ pgliteDir: dir });
 await migrate();
 await seedDemo(db);
@@ -50,7 +50,7 @@ await db.insert(t.activity).values([
 const [drop] = await db.select().from(t.drops).where(eq(t.drops.category, "art")).limit(1);
 await db
   .update(t.drops)
-  .set({ name: "End-to-end drop", contract: contracts.art, tokenId: 1, dropsContract: contracts.drops, dropId: 4, priceMutez: 1_500_000, minted: 1, supply: 50, perWallet: 5, startsAt: new Date(Date.now() - 3_600_000) })
+  .set({ name: "End-to-end drop", contract: contracts.art, tokenId: 1, dropsContract: contracts.drops, dropId: 4, priceMutez: 1_500_000, minted: 1, supply: 50, perWallet: 5, startsAt: new Date(Date.now() - 3_600_000), guard })
   .where(eq(t.drops.slug, drop.slug));
 
 // Three payouts of the property: to collect, to share out, and to close.

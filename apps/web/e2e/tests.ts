@@ -151,12 +151,15 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     await r.page.getByRole("button", { name: "Accept" }).first().waitFor();
   },
 
-  "mint from a drop": async (r) => {
+  "mint from a drop that is guarded against bots": async (r) => {
     await connect(r, "/drops");
     await r.page.getByText("End-to-end drop").first().waitFor();
     await r.page.getByRole("button", { name: /^Mint 1/ }).first().click();
     await confirmed(r.page);
     assert.deepEqual(steps((await sent(r.page))[0]), [`mint@${CONTRACTS.drops}:1500000`]);
+    // The site solved the puzzle and passed the permit on.
+    const args = JSON.stringify((await sent(r.page))[0][0].parameter.value);
+    assert.match(args, /"prim":"Some".*edsig\w{90,}/);
   },
 
   "create a generated artwork and an uploaded game item": async (r) => {
@@ -220,6 +223,26 @@ export const tests: Record<string, (r: Run) => Promise<void>> = {
     await r.page.getByRole("button", { name: "Sign in" }).click();
     await r.page.getByText("Signed in").first().waitFor();
     assert.equal(await me(), 200);
+  },
+
+  "an action waits for a wallet that is slow to come back": async (r) => {
+    await connect(r, "/");
+    await r.page.route("**/v1/me", async (route) => {
+      await new Promise((ok) => setTimeout(ok, 8_000));
+      await route.continue();
+    });
+    await r.page.goto(`${r.base}/item/azure-cove/100`);
+    await r.page.getByRole("button", { name: "Report" }).click();
+    await r.page.locator(".wg-tile").first().waitFor();
+    // The wallet answers: the question goes away and the action goes on.
+    await r.page.getByRole("button", { name: "Copyright claim" }).click();
+    assert.equal(await r.page.locator(".wg-tile").count(), 0);
+
+    // What the action changed shows, though nothing was loaded when it was asked for.
+    await r.page.goto(`${r.base}/drops`);
+    await r.page.getByRole("button", { name: "Remind me" }).last().click();
+    await r.page.getByRole("button", { name: "Reminder on" }).click();
+    await r.page.getByRole("button", { name: "Reminder on" }).waitFor({ state: "detached" });
   },
 
   "edit the profile and set alerts": async (r) => {

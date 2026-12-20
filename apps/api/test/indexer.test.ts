@@ -206,7 +206,7 @@ describe("chain indexer", () => {
       events: [
         from(FA2, 40, 121, "create", { token_id: "3", creator: alice, max_supply: "10", royalty_receiver: alice, royalty_bps: "750" }),
         from(FA2, 41, 121, "buy", { listing_id: "3", buyer: carol, amount: "1", price: "1" }), // an impostor
-        from(DROPS, 42, 122, "drop", { drop_id: "1", fa2: FA2, token_id: "3", serial: false, price: "2000000", supply: "10", per_wallet: "2", start: ts(120), end: null, receiver: alice }),
+        from(DROPS, 42, 122, "drop", { drop_id: "1", fa2: FA2, token_id: "3", serial: false, price: "2000000", supply: "10", per_wallet: "2", start: ts(120), end: null, receiver: alice, guard: "edpkguard" }),
         from(DROPS, 43, 124, "drop_mint", { drop_id: "1", buyer: alice, amount: "2", price: "2000000", first_token_id: "3" }),
         from(REGISTRY, 44, 124, "status", { address: alice, tier: "2", expiry: null }),
         from(REGISTRY, 45, 125, "blocked", { address: alice, blocked: true }),
@@ -227,7 +227,7 @@ describe("chain indexer", () => {
     const [mint] = await db().select().from(activity).where(and(eq(activity.contract, FA2), eq(activity.tokenId, 3)));
     assert.deepEqual([mint.kind, mint.priceMutez, mint.amount], ["mint", 2_000_000, 2]);
     const live = (await t.app.inject({ url: "/v1/drops" })).json().drops.find((x: { slug: string }) => x.slug === "drop-1");
-    assert.deepEqual(live.sale, { contract: DROPS, dropId: 1, token: FA2, tokenId: 3, collection: "real-art" });
+    assert.deepEqual(live.sale, { contract: DROPS, dropId: 1, token: FA2, tokenId: 3, collection: "real-art", guarded: true });
     const [status] = await db().select().from(allowlist);
     assert.deepEqual([status.tier, status.blocked], [2, true]);
     const [dist] = await db().select().from(rentDistributions);

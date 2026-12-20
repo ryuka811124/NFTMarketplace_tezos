@@ -22,6 +22,8 @@ import { notificationRoutes } from "./routes/notifications";
 import { propertyRoutes } from "./routes/property";
 import { partnerKeys, partnerRoutes } from "./routes/partners";
 import { streamRoutes } from "./routes/stream";
+import type { Guard } from "./permits";
+import { permitRoutes } from "./routes/permits";
 import type { SendMail } from "./notify/channels";
 import { sameText, type Secrets } from "./secret";
 import { databaseReady, mayReadMetrics, openMetrics, type Metrics } from "./observe/metrics";
@@ -36,9 +38,11 @@ export interface AppDeps {
   /** Sends email. Null when it is not set up. */
   mail: SendMail | null;
   metrics?: Metrics;
+  /** Signs permits for guarded drops. Null when no key is set. */
+  guard?: Guard | null;
 }
 
-export async function buildApp({ config, database, blobs, pinner, secrets, mail, metrics = openMetrics(database.db) }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, blobs, pinner, secrets, mail, metrics = openMetrics(database.db), guard = null }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.NODE_ENV === "test" ? false : {
       level: "info",
@@ -118,6 +122,8 @@ export async function buildApp({ config, database, blobs, pinner, secrets, mail,
     },
     /** Uploads: the largest file taken, and whether tokens can be minted (IPFS is set up). */
     media: { maxMb: config.MEDIA_MAX_MB, minting: pinner.ready },
+    /** The key to name as the guard of a drop, so that this API gives its permits. */
+    dropGuard: guard?.publicKey ?? null,
     xtzUsd: await currentRate(database.db),
   }));
   /** The last indexed block: an operation included at or before it is in the data. */
@@ -127,6 +133,7 @@ export async function buildApp({ config, database, blobs, pinner, secrets, mail,
   });
   catalogRoutes(app, database.db, config);
   accountRoutes(app, database.db, config);
+  permitRoutes(app, database.db, guard, secrets);
   moderationRoutes(app, database.db, config);
   propertyRoutes(app, database.db, config, secrets, blobs);
   worldRoutes(app, database.db, config);

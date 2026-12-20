@@ -118,8 +118,10 @@ DROPS_CONTRACT=${drops}
 REGISTRY_CONTRACT=${registry}
 RENT_CONTRACT=${rent}
 
-Next, the admin (${admin}) must call set_collection on the marketplace for the
-two studio contracts, with per_token = true, before their tokens can be listed.`);
+Next, let the two studio contracts trade, as a signer of ${admin}:
+
+  npm run chain -w @terrastra/api -- allow-collection ${studio} per-token
+  npm run chain -w @terrastra/api -- allow-collection ${gameStudio} per-token`);
 }
 
 await (process.argv.includes("--check") ? check() : deploy());

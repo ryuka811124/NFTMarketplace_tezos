@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname } from "node:path";
 import type { Config } from "./config";
 
-export type Purpose = "unsubscribe" | "webhooks" | "documents" | "document-links" | "kyc";
+export type Purpose = "unsubscribe" | "webhooks" | "documents" | "document-links" | "kyc" | "permits";
 
 export interface Secrets {
   /** Encrypt and authenticate. */

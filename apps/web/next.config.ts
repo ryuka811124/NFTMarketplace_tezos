@@ -14,6 +14,8 @@ const SECURITY = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // The tests and scripts also use the API's code, which the image does not have.
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   // The Content Security Policy is in proxy.ts: it differs for every answer.
   headers: async () => [{ source: "/:path*", headers: SECURITY }],
   // The container image (Dockerfile) takes only the files that are used.

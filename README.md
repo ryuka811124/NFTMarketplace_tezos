@@ -22,22 +22,41 @@ next start fills a new one.
 | Command | What it does |
 |---|---|
 | `npm run lint` | Type-checks every workspace. |
-| `npm test` | Runs the shared, API and indexer tests (the API tests use an in-memory database). |
+| `npm test` | Runs the shared, API and indexer tests, on an in-memory database. With `TEST_DATABASE_URL`, the API tests run on that PostgreSQL server, each file in a new database that is deleted afterwards. |
 | `npm run build` | Builds the web app. |
 | `npm run indexer` | Follows the chain through TzKT as a separate process, writes collections, owners, listings, offers, drops and sales to the database, and runs the background jobs. Needs `DATABASE_URL`; with the embedded database the API runs the indexer itself. |
-| `npm run test:e2e -w @terrastra/web` | Builds the site and tests it in Chrome with a test wallet and a stand-in Tezos node: buying, listing, offers, transfers, drop mints and sign-in. Run `python contracts/build.py all` first. |
+| `npm run test:e2e -w @terrastra/web` | Builds the site and tests it in Chrome with a test wallet and a stand-in Tezos node: buying, listing, offers, drops, minting, property, rent, investor checks, quests and the admin page, and that no page breaks the security policy. Run `python contracts/build.py all` first. |
 | `npm run check:calls -w @terrastra/web` | Checks every contract call the site can send against the compiled contracts, on a test node. Sends nothing. Run `python contracts/build.py all` first. |
+| `npm run chain -w @terrastra/api` | The admin's calls to the deployed contracts, through the multisig: pause, allow a collection, set up a drop, replace the KYC operator. `-- check` simulates each of them on a test node. |
+| `npm run secrets:rotate -w @terrastra/api` | Encrypts documents and webhook secrets again when `APP_SECRET` is replaced: see the [runbook](docs/RUNBOOK.md). |
 | `npm run deploy:check -w @terrastra/api` | Type-checks the compiled contracts on a test node. `npm run deploy` originates them: see [contracts/README.md](contracts/README.md). |
 | `npm run test:contracts` | Runs the contract scenarios. Needs SmartPy: see [contracts/README.md](contracts/README.md). |
+
+### Run it in containers
+
+[compose.yml](compose.yml) starts PostgreSQL, the API, the worker (indexer and background jobs) and the
+site. Optional parts are an IPFS node, a virus scanner, Prometheus with alerts, and HTTPS.
+
+```bash
+cp deploy/example.env .env      # then fill in the empty values; the file says how
+docker compose up -d --build    # http://localhost:3000
+```
+
+For a real site, set the `https` addresses and `SEED_DEMO=false` in `.env`, start with `--profile proxy
+--profile monitoring`, and run [deploy/backup.sh](deploy/backup.sh) every day. The `NEXT_PUBLIC_` values and
+`API_PUBLIC_URL` are built into the site's image: build it again after changing them.
+[docs/RUNBOOK.md](docs/RUNBOOK.md) says what to do when something breaks.
 
 ### Layout
 
 | Folder | What it holds |
 |---|---|
 | `apps/web` | The Next.js front end, with wallet connection through Beacon and sign-in to the API. |
-| `apps/api` | The Fastify API on PostgreSQL (Drizzle ORM): catalogue, search, activity, wallet sign-in, profiles, watchlists, likes, uploads with IPFS pinning and an image proxy, notifications (site, email, Telegram, browser), price alerts, a live stream, partner keys and webhooks, plus the TzKT indexer and a job queue. |
+| `apps/api` | The Fastify API on PostgreSQL (Drizzle ORM): catalogue, search, activity, wallet sign-in, profiles, watchlists, likes, uploads with IPFS pinning and an image proxy, notifications (site, email, Telegram, browser), price alerts, a live stream, partner keys and webhooks, moderation, investor checks, property data rooms and rent, sets, quests and the journal, plus the TzKT indexer, a job queue and metrics. |
 | `packages/shared` | Types, formatting helpers and the sign-in message encoding, shared by the web app and the API. |
 | `contracts` | The SmartPy contracts (marketplace, collections, drops, verification registry, property units, rent, multisig), their scenarios and the build for origination. |
+| `deploy`, `compose.yml` | Container images, the stack, alerts and the backup script. |
+| `docs` | The runbook. |
 
 ---
 
@@ -51,9 +70,9 @@ Terrastra is a marketplace on Tezos for three kinds of on-chain assets:
 | **Games** | Avatars, items, cosmetics and season passes for Liquen Arena. The wallet a player trades with is their in-game inventory. |
 | **Art** | Generative editions, 3D sculpture, photography and 1/1 works, with creator royalties paid on every sale. |
 
-The front end is nearly complete. It covers browsing and search, collections and item pages, the cart and checkout, offers, drops, minting and property tokenization forms, the profile and portfolio pages, and live token prices with charts.
+The site, the API, the chain indexer and the contracts are built and tested. Every page reads from the API, and buying, listing, offers, transfers, drops, minting and rent are sent to the wallet for items in an on-chain collection, once the contracts are deployed and their addresses are in the API's settings.
 
-Wallets now connect through Beacon, and signing in with the wallet ties profiles, watchlists and likes to the address. The API, the chain indexer and the contracts are built and tested, and every page reads its data from the API. Buying, listing, offers, transfers and drop mints are sent to the wallet for items in an on-chain collection, and the Create page mints art and game items with their media on IPFS, once the contracts are deployed and their addresses and an IPFS provider are in `apps/api/.env`. The contracts are not yet deployed or audited, so the demo catalogue is what the site shows today. Token prices are live.
+**The contracts are not yet deployed or audited**, so what the site shows today is a demo catalogue, marked as such. Token prices are live.
 
 ## Terrastra and the Terraloom ecosystem
 
@@ -84,55 +103,20 @@ flowchart LR
 
 ---
 
-## Turning Terrastra into a product
+## Where the product stands
 
-To launch, Terrastra needs the areas below. Together they decide whether Terraloom can exist as one connected ecosystem, and whether it can last.
+Built and tested, and what is left before a launch. Nothing in the second column can be done from this
+repository alone.
 
-### 1. Wallet connection and identity
-- Connect self-custodial wallets (Temple, Kukai, Umami and other Beacon wallets) through Beacon (TZIP-10) and Taquito. Keys never leave the user's wallet.
-- Sign-in by wallet signature, so the same address is recognised across TERRACITY, Liquen Arena and Terrastra.
-- Profiles, favourites and watchlists tied to the address instead of the browser.
-
-### 2. Smart contracts
-- **Marketplace contract:** listings, offers, cart and sweep purchases. Royalties (TZIP-21) and the marketplace fee are paid in the same transaction as each sale.
-- **FA2 tokens:** art editions, game items that Liquen Arena can read, and property units.
-- **Property tokens with a transfer allowlist,** so units can only move between verified holders.
-- **Drop contract:** timed mints with per-wallet limits.
-- Independent security audit, a multisig for admin keys and a clear upgrade policy before mainnet.
-
-### 3. Backend and data
-- An indexer (TzKT or DipDup) that turns on-chain events into collections, items, prices, offers and activity.
-- An API that replaces today's mock data: search, filters, floor prices, volume, sparklines and portfolios.
-- Token metadata and media on IPFS with reliable pinning, plus an image CDN for fast pages.
-- Notifications for outbid offers, completed sales, upcoming drops and rent payments.
-
-### 4. Real-estate compliance
-- A regulated KYC and accreditation provider. Personal data stays off-chain; only an allowlist flag is written on-chain.
-- Legal review of selling and reselling property interests: securities rules, broker-dealer requirements, permitted jurisdictions and lock-up periods.
-- A document vault for each property (SPV papers, appraisals, reports) and an automated rent distribution to token holders.
-
-### 5. Links between the ecosystem platforms
-- A shared token and metadata standard, so an asset minted on any platform shows correctly everywhere.
-- TERRACITY issues property units directly into Terrastra listings.
-- Liquen Arena reads game items from the player's wallet, and items bought on Terrastra appear in the game without extra steps.
-- Shared events across the platforms, such as property-themed tournaments and artist-made game skins, that give holders a reason to move between worlds.
-
-### 6. Economy: how Terraloom thrives
-- **Revenue:** a marketplace fee on each sale (1.5% proposed), fees on primary mints and drops, and issuance fees for tokenized properties.
-- **Reasons to hold:** rent income for property holders, real in-game use for game items, and lasting royalties for artists.
-- **Liquidity:** collection and trait offers, sweep buying, and a settlement option in a USD stablecoin next to tez for property.
-- **Creators:** simple tools to launch collections and drops, fair royalties, and featured placement for new work.
-- Game items stay cosmetic unless legal review approves anything more, so the economy does not drift into gambling.
-
-### 7. Trust and safety
-- Verified collections and issuers, and reporting for stolen artwork or copyright claims.
-- Detection of wash trading, fake collections and phishing links.
-- Terms of service, a privacy policy, risk notices for property interests, and user support.
-
-### 8. Operations
-- Hosting, monitoring, error tracking and automated tests for every release.
-- A bug bounty and an incident plan for contract or key problems.
-- Analytics on how people move between TERRACITY, Liquen Arena and Terrastra, to guide what to build next.
+| Area | Built | Still needed |
+|---|---|---|
+| **Wallets and identity** | Beacon wallets, sign-in by signature, profiles, watchlists and likes tied to the address. | Trying it with each real wallet on Shadownet. |
+| **Contracts** | Marketplace, collections, drops, verification registry, property units, rent and the multisig that administers them, with scenarios for each and a tool for the admin's calls. | Deploying them, an independent audit, and choosing the multisig's signers. |
+| **Data** | Indexer on TzKT, search, analytics, portfolios with gains and a tax file, live updates, notifications on the site and by email, Telegram and browser. | Accounts with the providers: SMTP, a Telegram bot, IPFS pinning. |
+| **Property** | Investor checks (Persona, or by hand), transfer rules on the chain, data room with a list of readers, valuations, rent payouts, map. | Securities counsel's written approval, and a contract with the identity provider. |
+| **Links between platforms** | Keys for Liquen Arena and TERRACITY to report matches, events and equipped items; webhooks; sets, quests and badges. | The two platforms calling them. |
+| **Trust and safety** | Reports, verified badges, hiding and bans, sanctions lists, wash-trade checks, look-alike images, permits against bots on drops. | Terms of service, a privacy policy, risk notices, and people to answer reports. |
+| **Operations** | Containers, security policy, metrics, alerts, error reports, backups and a [runbook](docs/RUNBOOK.md). | A server, a Sentry project, somebody on call, a bug bounty. |
 
 ### Decisions still open
 - **Fees:** confirm the 1.5% marketplace fee and the default royalty for property tokens.

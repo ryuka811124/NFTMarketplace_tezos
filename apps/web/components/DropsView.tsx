@@ -9,6 +9,7 @@ import { useApi } from "@/lib/use-api";
 import { api, type Alert } from "@/lib/api";
 import { API_URL } from "@/lib/chain";
 import { mintDrop } from "@/lib/calls";
+import { getPermit } from "@/lib/permit";
 import { useStore } from "@/lib/store";
 import { useTx } from "@/lib/use-tx";
 
@@ -52,13 +53,28 @@ function FeaturedDrop({ d, compact = false }: { d: Drop; compact?: boolean }) {
   const [qty, setQty] = useState(1);
   const [extra, setExtra] = useState(0); // minted in demo mode, in this browser
   const [waiting, setWaiting] = useState(false);
+  const [checking, setChecking] = useState(false);
   const tx = useTx();
-  const busy = waiting || tx.busy;
+  const busy = waiting || checking || tx.busy;
   const minted = Math.min(d.supply, d.minted + extra);
   const pct = (minted / d.supply) * 100;
   const estate = d.category === "estate";
+  const mintReal = async (sale: NonNullable<Drop["sale"]>) => {
+    let permit = null;
+    if (sale.guarded) {
+      setChecking(true);
+      try {
+        permit = await getPermit(d.slug);
+      } catch (err) {
+        return store.toast({ title: "Not minted", body: err instanceof Error ? err.message : undefined, tone: "warn" });
+      } finally {
+        setChecking(false);
+      }
+    }
+    await tx.run(`Minted ${qty} × ${d.name}`, mintDrop(sale.contract, { dropId: sale.dropId, amount: qty, price: d.price, permit }));
+  };
   const mint = () => {
-    if (d.sale) return void tx.run(`Minted ${qty} × ${d.name}`, mintDrop(d.sale.contract, { dropId: d.sale.dropId, amount: qty, price: d.price }));
+    if (d.sale) return void mintReal(d.sale);
     if (estate && !store.verified) {
       store.setKycOpen(true);
       return;
@@ -115,10 +131,10 @@ function FeaturedDrop({ d, compact = false }: { d: Drop; compact?: boolean }) {
               </button>
             </div>
           </div>
-          <button className="btn btn-primary w-full h-12 mt-4 text-[15px]" disabled={busy || minted >= d.supply} onClick={() => store.requireWallet(mint)}>
+          <button className="btn btn-primary w-full h-12 mt-4 text-[15px]" disabled={busy || minted >= d.supply} onClick={() => (d.sale?.guarded ? store.requireSignIn(mint) : store.requireWallet(mint))}>
             {busy ? (
               <>
-                <Loader2 className="w-4 h-4 spin" /> {tx.label ?? "Minting…"}
+                <Loader2 className="w-4 h-4 spin" /> {checking ? "Checking that you are not a bot…" : (tx.label ?? "Minting…")}
               </>
             ) : minted >= d.supply ? (
               "Sold out"
@@ -130,7 +146,7 @@ function FeaturedDrop({ d, compact = false }: { d: Drop; compact?: boolean }) {
               `${d.sale ? "Mint" : "Demo mint"} ${qty}`
             )}
           </button>
-          <div className="mt-2 text-[12px] text-dim text-center">Limit {d.perWallet} per wallet{estate ? " · verified investors only" : ""}</div>
+          <div className="mt-2 text-[12px] text-dim text-center">Limit {d.perWallet} per wallet{estate ? " · verified investors only" : ""}{d.sale?.guarded ? " · protected against bots" : ""}</div>
         </div>
       </div>
     </div>

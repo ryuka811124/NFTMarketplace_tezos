@@ -15,6 +15,12 @@ pieces are rarer than others.
 Each payment is split in the same operation between the treasury (the fee) and
 the drop's receiver. Nothing stays in this contract. Property units can be sold
 this way too: their token contract refuses buyers who are not verified.
+
+Against bots, a drop can name a guard: a public key. Then every mint needs a
+permit, which is the guard's signature over this contract, the chain, the drop,
+the buyer and an expiry. The Terrastra API holds that key and gives permits
+only to wallets that pass its checks. A limit per wallet alone does little,
+because wallets are free.
 """
 
 import smartpy as sp
@@ -32,8 +38,14 @@ def dtypes():
         start=sp.timestamp,
         end=sp.option[sp.timestamp],
         receiver=sp.address,
+        guard=sp.option[sp.key],
     )
     drop: type = sp.record(config=config, minted=sp.nat, active=sp.bool)
+    permit: type = sp.record(expiry=sp.timestamp, signature=sp.signature)
+    # What the guard signs. Keep in step with apps/api/src/permits.ts.
+    permitted: type = sp.record(
+        contract=sp.address, chain=sp.chain_id, drop_id=sp.nat, buyer=sp.address, expiry=sp.timestamp
+    ).layout(("contract", ("chain", ("drop_id", ("buyer", "expiry")))))
     mint_tx: type = sp.record(to_=sp.address, token_id=sp.nat, amount=sp.nat).layout(("to_", ("token_id", "amount")))
 
 
@@ -87,6 +99,7 @@ def drops():
                     start=config.start,
                     end=config.end,
                     receiver=config.receiver,
+                    guard=config.guard,
                 ),
                 tag="drop",
             )
@@ -100,7 +113,8 @@ def drops():
             sp.emit(sp.record(drop_id=drop_id, active=active), tag="drop_active")
 
         @sp.entrypoint
-        def mint(self, drop_id, amount):
+        def mint(self, drop_id, amount, permit):
+            sp.cast(permit, sp.option[dtypes.permit])
             assert drop_id in self.data.drops, "NO_DROP"
             d = self.data.drops[drop_id]
             c = d.config
@@ -108,6 +122,16 @@ def drops():
             assert sp.now >= c.start, "NOT_STARTED"
             if c.end.is_some():
                 assert sp.now < c.end.unwrap_some(), "ENDED"
+            if c.guard.is_some():
+                given = permit.unwrap_some(error="PERMIT_NEEDED")
+                assert sp.now < given.expiry, "PERMIT_EXPIRED"
+                signed = sp.cast(
+                    sp.record(
+                        contract=sp.self_address, chain=sp.chain_id, drop_id=drop_id, buyer=sp.sender, expiry=given.expiry
+                    ),
+                    dtypes.permitted,
+                )
+                assert sp.check_signature(c.guard.unwrap_some(), given.signature, sp.pack(signed)), "BAD_PERMIT"
             assert amount > 0, "ZERO_AMOUNT"
             minted = d.minted + amount
             assert minted <= c.supply, "SOLD_OUT"

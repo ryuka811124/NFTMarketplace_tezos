@@ -6,6 +6,9 @@ import { b58Encode, PrefixV2 } from "@taquito/utils";
 /** A key anyone can compute. Never send anything to its address. */
 export const TEST_KEY = b58Encode(new Uint8Array(32).fill(7), PrefixV2.Ed25519Seed);
 
+/** Signs permits for the guarded drop. */
+export const GUARD_KEY = b58Encode(new Uint8Array(32).fill(8), PrefixV2.Ed25519Seed);
+
 export const CONTRACTS = {
   market: "KT1GrfgqorpJHiWnwR32vqx65LCUdgmZU27U",
   studio: "KT1E82zuYah1FMidvagr7YRFF7gb9YvFnvvP",

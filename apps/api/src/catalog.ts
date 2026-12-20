@@ -412,12 +412,12 @@ export async function listDrops(db: Db): Promise<Drop[]> {
     slug: string; name: string; creator: string; category: Drop["category"]; priceMutez: string; supply: number;
     minted: number; perWallet: number; startsAt: string; media: string; blurb: string;
     display: { style: Drop["style"]; palette: string[] };
-    contract: string | null; tokenId: string | null; dropsContract: string | null; dropId: string | null; endsAt: string | null; collection: string | null;
+    contract: string | null; tokenId: string | null; dropsContract: string | null; dropId: string | null; endsAt: string | null; collection: string | null; guarded: boolean;
   };
   const rows = rowsOf<R>(
     await db.execute(sql`SELECT slug, name, creator, category, price_mutez AS "priceMutez", supply, minted,
       per_wallet AS "perWallet", starts_at AS "startsAt", ends_at AS "endsAt", media, blurb, display, contract,
-      token_id AS "tokenId", drops_contract AS "dropsContract", drop_id AS "dropId",
+      token_id AS "tokenId", drops_contract AS "dropsContract", drop_id AS "dropId", guard IS NOT NULL AS guarded,
       (SELECT c.slug FROM collections c WHERE c.contract = drops.contract) AS collection
       FROM drops WHERE active AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.contract = drops.contract AND c.moderation <> 'ok') AND (ends_at IS NULL OR ends_at > now()) ORDER BY starts_at`),
   );
@@ -437,7 +437,7 @@ export async function listDrops(db: Db): Promise<Drop[]> {
     blurb: d.blurb,
     perWallet: d.perWallet,
     ...(d.endsAt ? { endsInSec: Math.round((new Date(d.endsAt).getTime() - now) / 1000) } : {}),
-    ...(d.dropsContract ? { sale: { contract: d.dropsContract, dropId: Number(d.dropId), token: d.contract!, tokenId: Number(d.tokenId), collection: d.collection } } : {}),
+    ...(d.dropsContract ? { sale: { contract: d.dropsContract, dropId: Number(d.dropId), token: d.contract!, tokenId: Number(d.tokenId), collection: d.collection, guarded: d.guarded } } : {}),
   }));
 }
 

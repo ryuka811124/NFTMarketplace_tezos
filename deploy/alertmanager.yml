@@ -1,0 +1,24 @@
+# Choose where alerts go: fill in one of the receivers below and name it in
+# "receiver". Until then alerts only show on http://localhost:9093.
+
+route:
+  receiver: screen
+  group_by: [alertname]
+  group_wait: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: screen
+
+  # - name: email
+  #   email_configs:
+  #     - to: oncall@example.com
+  #       from: alerts@example.com
+  #       smarthost: smtp.example.com:587
+  #       auth_username: alerts@example.com
+  #       auth_password: "..."
+
+  # - name: telegram
+  #   telegram_configs:
+  #     - bot_token: "..."
+  #       chat_id: 0

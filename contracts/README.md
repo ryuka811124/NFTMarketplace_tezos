@@ -66,7 +66,7 @@ told the contracts are audited and, for property units, that counsel has approve
 - **Payouts**: the royalty goes to its receiver, the fee to the treasury, and the rest to the seller,
   all in the same operation. Nothing stays in the contract except open offers. A collection registered
   with `per_token = true` pays the royalty its `token_royalty` view names for the token.
-- **Admin**: `set_collection` (nothing can be listed before this), `set_fee`, `set_treasury`,
+- **Admin** (by command: `npm run chain -w @terrastra/api`): `set_collection` (nothing can be listed before this), `set_fee`, `set_treasury`,
   `set_paused` (stops new listings, purchases, offers and accepting offers) and a two-step handover
   (`propose_admin`, then `accept_admin` from the new address). Every contract hands over this way.
 
@@ -75,6 +75,11 @@ told the contracts are audited and, for property units, that counsel has approve
 1. The creator calls `create` on the collection with `amount = 0` and the full `max_supply`.
 2. The creator calls `set_minter` with the drops contract.
 3. The admin calls `configure_drop`. A drop can be changed until its first sale, and stopped at any time.
+
+**Against bots**, a drop can name a `guard`, a public key. Each mint then needs a permit: the guard's
+signature over the contract, the chain, the drop, the buyer and an expiry. The API signs permits with
+`DROP_GUARD_KEY` for wallets that pass its checks (`apps/api/src/permits.ts`). The guard can do nothing
+else: it cannot mint, change a drop or take payments.
 
 Unit *n* of a **serial** drop is token `token_id + n`. The order is public: if some pieces are rarer,
 reveal their metadata after the sale (`set_token_metadata`, then `freeze`).

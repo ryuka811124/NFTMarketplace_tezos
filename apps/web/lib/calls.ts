@@ -59,10 +59,16 @@ export const acceptOffer = (market: string, p: { offerId: number; fa2: string; t
   ...(p.keepListing ? [] : [operator(p.fa2, p.owner, market, p.tokenId, false)]),
 ];
 
-export const mintDrop = (drops: string, p: { dropId: number; amount: number; price: number }): Call => ({
+/** Guarded drops take a mint only with a permit from the API. */
+export interface Permit {
+  expiry: string;
+  signature: string;
+}
+
+export const mintDrop = (drops: string, p: { dropId: number; amount: number; price: number; permit?: Permit | null }): Call => ({
   to: drops,
   entrypoint: "mint",
-  args: { drop_id: p.dropId, amount: p.amount },
+  args: { drop_id: p.dropId, amount: p.amount, permit: p.permit ?? null },
   mutez: mutez(p.price) * p.amount,
 });
 

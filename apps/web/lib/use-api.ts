@@ -37,11 +37,17 @@ function load(path: string) {
   return promise.then(() => notify(path));
 }
 
+/** Read again, after something changed: an answer that is already on its way may be from before the change. */
+function reload(path: string) {
+  const running = cache.get(path)?.promise;
+  return running ? running.then(() => load(path)) : load(path);
+}
+
 /** Refetch every path on screen that starts with `prefix`; forget the rest. */
 export function invalidate(prefix = "/v1") {
   for (const path of [...cache.keys()]) {
     if (!path.startsWith(prefix)) continue;
-    if (listeners.get(path)?.size) void load(path);
+    if (listeners.get(path)?.size) void reload(path);
     else cache.delete(path);
   }
 }
@@ -56,6 +62,8 @@ export interface ApiState<T> {
 /** Read a path. Pass null to wait. `initial` is data the server already fetched. */
 export function useApi<T>(path: string | null, { ttl = 15_000, initial, every }: { ttl?: number; initial?: T | null; every?: number } = {}): ApiState<T> {
   const first = useRef(path);
+  const now = useRef(path);
+  now.current = path;
   const subscribe = useCallback(
     (fn: () => void) => {
       if (!path) return () => {};
@@ -88,6 +96,7 @@ export function useApi<T>(path: string | null, { ttl = 15_000, initial, every }:
     data: data ?? (path ? last : undefined),
     error: entry?.error,
     loading: !!path && data === undefined && !entry?.error,
-    refresh: useCallback(() => void (path && load(path)), [path]),
+    // The path of today: an action may have waited while somebody signed in.
+    refresh: useCallback(() => void (now.current && reload(now.current)), []),
   };
 }

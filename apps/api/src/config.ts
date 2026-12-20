@@ -78,6 +78,8 @@ const Env = z.object({
   PERSONA_WEBHOOK_SECRET: optional,
   /** An operator of the registry contract: writes approved investors to the chain. */
   KYC_OPERATOR_KEY: optional,
+  /** Signs permits to mint from guarded drops (src/permits.ts). Its public key is the "guard" of the drop. */
+  DROP_GUARD_KEY: optional,
   /** Days until an investor has to be checked again. */
   KYC_VALID_DAYS: z.coerce.number().int().min(1).max(1_825).default(365),
   /** The Tezos nodes this server talks to, in order. */

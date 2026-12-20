@@ -27,7 +27,7 @@ export interface OfferEvent { offer_id: Nat; fa2: string; token_id: Nat | null; 
 export interface OfferIdEvent { offer_id: Nat }
 export interface AcceptEvent { offer_id: Nat; seller: string; token_id: Nat }
 export interface CreateEvent { token_id: Nat; creator: string; max_supply: Nat; royalty_receiver: string; royalty_bps: Nat }
-export interface DropEvent { drop_id: Nat; fa2: string; token_id: Nat; serial: boolean; price: Nat; supply: Nat; per_wallet: Nat; start: string; end: string | null; receiver: string }
+export interface DropEvent { drop_id: Nat; fa2: string; token_id: Nat; serial: boolean; price: Nat; supply: Nat; per_wallet: Nat; start: string; end: string | null; receiver: string; guard?: string | null }
 export interface DropMintEvent { drop_id: Nat; buyer: string; amount: Nat; price: Nat; first_token_id: Nat }
 export interface StatusEvent { address: string; tier: Nat; expiry: string | null }
 export interface RentOpenEvent { id: Nat; token: string; token_id: Nat; period: string; snapshot_level: Nat; total: Nat; deadline: string }
@@ -221,6 +221,7 @@ async function dropsEvent(db: Db, e: TzktEvent, ctx: EventContext, out: EventRes
         startsAt: new Date(p.start),
         endsAt: date(p.end),
         active: true,
+        guard: p.guard ?? null,
       };
       await db
         .insert(drops)

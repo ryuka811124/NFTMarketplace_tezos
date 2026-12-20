@@ -523,6 +523,8 @@ export const api = {
   documentRemove: (slug: string, id: number) => call("DELETE", `/v1/collections/${encodeURIComponent(slug)}/documents/${id}`),
   /** The address of a file, good for two minutes. */
   documentLink: async (id: number) => API_URL + (await call<{ path: string }>("POST", `/v1/documents/${id}/link`)).path,
+  dropPuzzle: (slug: string) => call<{ puzzle: string; count: number; bits: number }>("POST", `/v1/drops/${slug}/puzzle`),
+  dropPermit: (slug: string, b: { puzzle: string; answers: number[] }) => call<{ expiry: string; signature: string }>("POST", `/v1/drops/${slug}/permit`, b),
   adminInvestor: (id: number, b: { approved: boolean; tier: number; note: string }) => call("POST", `/v1/admin/investors/${id}`, b),
   adminCollection: (c: object) => call<{ slug: string }>("POST", "/v1/admin/collections", c),
   markRead: (ids?: number[]) => call<{ unread: number }>("POST", "/v1/me/notifications/read", ids ? { ids } : {}),
