@@ -74,7 +74,10 @@ export function useApi<T>(path: string | null, { ttl = 15_000, initial, every }:
     [path],
   );
   const entry = useSyncExternalStore(subscribe, () => (path ? cache.get(path) : undefined), () => undefined);
-  const serverData = initial != null && path === first.current ? initial : undefined;
+  // Only the first `initial` counts: callers often build it anew on each render,
+  // and a new object every time would never let `last` below settle.
+  const [atStart] = useState(initial);
+  const serverData = atStart != null && path === first.current ? atStart : undefined;
   const data = (entry?.data as T | undefined) ?? serverData;
 
   useEffect(() => {
