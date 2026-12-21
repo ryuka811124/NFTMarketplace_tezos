@@ -20,18 +20,25 @@ export async function enqueue(db: Db, list: { kind: JobKind; payload: object; ke
   if (list.length) await db.insert(jobs).values(list).onConflictDoNothing();
 }
 
-/** Run jobs that are due. Returns how many were taken. */
-export async function runJobs(db: Db, handlers: Handlers, limit = 20, now = new Date()): Promise<number> {
+/**
+ * Run jobs that are due. Returns how many were taken. Without `at` (which
+ * tests give to move time), "due" is judged by the database's clock: a job's
+ * run_at comes from that clock, in microseconds, so the app's clock, in
+ * milliseconds and maybe a little behind, would miss a job queued just now.
+ */
+export async function runJobs(db: Db, handlers: Handlers, limit = 20, at?: Date): Promise<number> {
   const kinds = Object.keys(handlers);
   if (!kinds.length) return 0;
+  const now = at ?? new Date();
+  const clock = at ? sql`${at.toISOString()}::timestamptz` : sql`now()`;
   // The lock ends by itself, so a job is not lost with a worker that dies.
   const taken = rowsOf<{ id: string; kind: JobKind; payload: never; attempts: number }>(
     await db.execute(sql`
-      UPDATE jobs SET attempts = attempts + 1, locked_until = ${new Date(now.getTime() + 5 * 60_000).toISOString()}::timestamptz
+      UPDATE jobs SET attempts = attempts + 1, locked_until = ${clock} + interval '5 minutes'
       WHERE id IN (
         SELECT id FROM jobs
-        WHERE failed_at IS NULL AND run_at <= ${now.toISOString()}::timestamptz
-          AND (locked_until IS NULL OR locked_until < ${now.toISOString()}::timestamptz)
+        WHERE failed_at IS NULL AND run_at <= ${clock}
+          AND (locked_until IS NULL OR locked_until < ${clock})
           AND kind IN (${sql.join(kinds.map((k) => sql`${k}`), sql`, `)})
         ORDER BY run_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
       RETURNING id, kind, payload, attempts`),

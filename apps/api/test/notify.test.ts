@@ -31,7 +31,7 @@ describe("jobs", () => {
         if (n === 2) throw new Error("server down");
       },
     };
-    let now = new Date();
+    let now = new Date(Date.now() + 1000); // a little ahead: the database's clock is finer than ours
     assert.equal(await runJobs(db, handlers, 20, now), 2, "the duplicate and the job without a handler stay out");
     assert.equal(await runJobs(db, handlers, 20, now), 0, "not before its time");
     for (let i = 0; i < 10; i++) {
@@ -61,6 +61,17 @@ describe("jobs", () => {
     await enqueue(db, [{ kind: "email", payload: {} }]);
     await runJobs(db, { email: async () => { throw new GiveUp("gone"); } });
     assert.ok((await db.select().from(jobs))[0].failedAt, "no second try when it is useless");
+  });
+
+  test("a job queued just now is taken by the next run", async () => {
+    const { db } = t.database;
+    await db.delete(jobs);
+    let missed = 0;
+    for (let i = 0; i < 200; i++) {
+      await enqueue(db, [{ kind: "email", payload: {} }]);
+      if ((await runJobs(db, { email: async () => {} })) !== 1) missed++;
+    }
+    assert.equal(missed, 0);
   });
 });
 
