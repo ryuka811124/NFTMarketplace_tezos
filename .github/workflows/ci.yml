@@ -1,8 +1,10 @@
 name: CI
 
+# Release tags (v1.2.3) are tested too; see the deploy job at the end.
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -17,6 +19,12 @@ jobs:
     name: Type check, test and build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -27,6 +35,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
+      - name: API tests, on PostgreSQL
+        run: npm test -w @terrastra/api
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: npm run build
 
   contracts:
@@ -67,3 +79,116 @@ jobs:
           name: contracts
           path: contracts/build
       - run: npm run test:e2e -w @terrastra/web
+
+  containers:
+    name: Containers, alerts and backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Settings with throwaway secrets
+        run: |
+          cp deploy/example.env .env
+          for k in POSTGRES_PASSWORD APP_SECRET WEB_SERVER_KEY METRICS_TOKEN; do
+            sed -i "s/^$k=\$/$k=$(openssl rand -hex 32)/" .env
+          done
+      - run: docker compose --profile ipfs --profile scan --profile monitoring --profile proxy config -q
+      - name: Test the alerts
+        run: docker run --rm --entrypoint promtool -v "$PWD/deploy:/deploy:ro" -w /deploy prom/prometheus:v3 test rules alerts.test.yml
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: The site shows a page with data from the API
+        # A block, because " #" on a plain line would start a YAML comment.
+        run: |
+          curl -fsS http://localhost:3000/item/azure-cove/100 | grep -q "Lot #100"
+      - name: Make a backup and restore it
+        run: |
+          dump=$(deploy/backup.sh "$RUNNER_TEMP/backup" | tail -1)
+          docker compose stop web api worker
+          docker compose exec -T db psql -U terrastra postgres -c 'ALTER DATABASE terrastra RENAME TO broken' -c 'CREATE DATABASE terrastra'
+          docker compose exec -T db pg_restore -U terrastra --no-owner --exit-on-error -d terrastra < "$dump"
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://localhost:3000/item/azure-cove/100 | grep -q "Lot #100"
+      - if: failure()
+        run: docker compose ps && docker compose logs --tail 100
+
+  # Main goes to staging and a release tag to production, after every check
+  # above passed. Off until this is set up on GitHub:
+  #
+  #   Repository variable   DEPLOY_ENABLED = true
+  #   Environments "staging" and "production" (give production a required reviewer), each with
+  #     variables  API_PUBLIC_URL, TEZOS_NETWORK, and optionally NEXT_PUBLIC_TEZOS_RPC, NEXT_PUBLIC_SENTRY_DSN
+  #                DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH   the server, and its folder with compose.yml's .env
+  #                DEPLOY_HOST_KEY                         the server's known_hosts line (ssh-keyscan <host>)
+  #     secret     DEPLOY_SSH_KEY                          a key that can only log in to that server
+  #
+  # The server needs Docker, and "docker login ghcr.io" when the images are private.
+  deploy:
+    name: Deploy to ${{ github.ref_type == 'tag' && 'production' || 'staging' }}
+    needs: [app, contracts, e2e, containers]
+    if: github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ github.ref_type == 'tag' && 'production' || 'staging' }}
+    concurrency:
+      group: deploy-${{ github.ref_type == 'tag' && 'production' || 'staging' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ENVIRONMENT: ${{ github.ref_type == 'tag' && 'production' || 'staging' }}
+      API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+      TEZOS_NETWORK: ${{ vars.TEZOS_NETWORK }}
+      TEZOS_RPC: ${{ vars.NEXT_PUBLIC_TEZOS_RPC }}
+      SENTRY_DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the settings
+        run: |
+          for k in API_PUBLIC_URL TEZOS_NETWORK DEPLOY_HOST DEPLOY_USER DEPLOY_PATH; do
+            [ -n "${!k}" ] || { echo "The variable $k of the environment $ENVIRONMENT is not set."; exit 1; }
+          done
+          case "$API_PUBLIC_URL" in https://*) ;; *) echo "API_PUBLIC_URL must start with https://"; exit 1;; esac
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "TAG=$ENVIRONMENT-${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+
+      - name: Build and push the images
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -f deploy/api.Dockerfile --build-arg RELEASE="$GITHUB_SHA" -t "$IMAGE/api:$TAG" .
+          docker build -f deploy/web.Dockerfile \
+            --build-arg NEXT_PUBLIC_API_URL="$API_PUBLIC_URL" \
+            --build-arg NEXT_PUBLIC_TEZOS_NETWORK="$TEZOS_NETWORK" \
+            --build-arg NEXT_PUBLIC_TEZOS_RPC="$TEZOS_RPC" \
+            --build-arg NEXT_PUBLIC_SENTRY_DSN="$SENTRY_DSN" \
+            --build-arg NEXT_PUBLIC_SENTRY_ENVIRONMENT="$ENVIRONMENT" \
+            --build-arg NEXT_PUBLIC_RELEASE="$GITHUB_SHA" \
+            -t "$IMAGE/web:$TAG" .
+          docker push "$IMAGE/api:$TAG"
+          docker push "$IMAGE/web:$TAG"
+
+      - name: Start them on the server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          (umask 077 && printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy)
+          server="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh="ssh -i $HOME/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=yes"
+          tar -cf - compose.yml deploy | $ssh "$server" "tar -xf - -C '$DEPLOY_PATH'"
+          # The image names go into .env, so later commands on the server use them too.
+          $ssh "$server" "cd '$DEPLOY_PATH' \
+            && sed -i '/^API_IMAGE=/d;/^WEB_IMAGE=/d' .env \
+            && printf 'API_IMAGE=%s\nWEB_IMAGE=%s\n' '$IMAGE/api:$TAG' '$IMAGE/web:$TAG' >> .env \
+            && docker compose pull api worker web \
+            && docker compose up -d --no-build --wait --wait-timeout 300"
+          curl -fsS "$API_PUBLIC_URL/health"
